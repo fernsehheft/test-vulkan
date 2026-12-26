@@ -4,8 +4,8 @@ Fabric mods that replace Minecraft's OpenGL renderer with a Vulkan engine.
 
 | Minecraft | Module | Java | Status |
 | --- | --- | --- | --- |
-| 1.21.11 | [`fabric-1.21.11`](fabric-1.21.11) | 21 | In development, not playable yet |
-| 1.20.1 | `fabric-1.20.1` | 17 | In development, not playable yet |
+| 1.21.11 | [`fabric-1.21.11`](fabric-1.21.11) | 21 | Runs in tests (RTX 3060, Windows), no release yet |
+| 1.20.1 | [`fabric-1.20.1`](fabric-1.20.1) | 17 | Playable in tests (RTX 3060, Windows), experimental |
 
 This project is a public experiment: all of the code is written by an AI
 (Claude), to see whether it can build a working replacement renderer. The
