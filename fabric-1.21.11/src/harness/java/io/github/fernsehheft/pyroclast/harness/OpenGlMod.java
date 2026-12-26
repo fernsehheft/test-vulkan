@@ -4,9 +4,13 @@ import com.mojang.blaze3d.opengl.GlDevice;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import java.nio.ByteBuffer;
+import java.util.OptionalInt;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL11C;
@@ -102,6 +106,25 @@ public final class OpenGlMod {
             }
         }
         end();
+        insidePass(mc);
+    }
+
+    /** Calls OpenGL while a render pass of the game is open, after it was set up and before it draws. */
+    private static void insidePass(Minecraft mc) {
+        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Test",
+                mc.getMainRenderTarget().getColorTextureView(), OptionalInt.empty())) {
+            pass.setPipeline(RenderPipelines.ENTITY_OUTLINE_BLIT);
+            pass.bindTexture("InSampler", mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView(),
+                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.enableScissor(500, 20, 100, 60);
+            int framebuffer = ((GlTexture) mc.getMainRenderTarget().getColorTexture()).getFbo(((GlDevice) RenderSystem.getDevice()).directStateAccess(), null);
+            GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
+            GlStateManager._enableScissorTest();
+            GlStateManager._scissorBox(480, 10, 140, 80);
+            GL11C.glClearColor(0, 0, 1, 1);
+            GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT);
+            pass.draw(0, 3);
+        }
     }
 
     private static void check(String what, int x, int y, int r, int g, int b) {

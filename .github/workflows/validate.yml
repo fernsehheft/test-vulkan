@@ -30,7 +30,7 @@ jobs:
           mkdir -p run-ci && cd run-ci
           sed -e 's/^graphicsPreset:.*/graphicsPreset:"custom"/' -e 's/^renderDistance:.*/renderDistance:5/' ../../tools/harness-options.txt > options.txt
           timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" java -Xmx3G -Dpyroclast.validation=true \
-            -Dharness.mode=shots,extras,dimensions,fullscreen -Dharness.output=out @../build/launch.args --width 854 --height 480 > run.log 2>&1 || echo "exit code $?" | tee -a run.log
+            -Dharness.mode=shots,extras,dimensions,opengl,fullscreen -Dharness.output=out @../build/launch.args --width 854 --height 480 > run.log 2>&1 || echo "exit code $?" | tee -a run.log
       - name: Check the log
         working-directory: fabric-1.21.11/run-ci
         run: |
