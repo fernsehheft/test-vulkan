@@ -55,6 +55,8 @@ abstract class GameRendererMixin implements HandRenderer {
     private Matrix4f pyroclast$keepBobbing(Matrix4f projection, Matrix4fc bobbing, Operation<Matrix4f> original) {
         if (!Shaders.isActive()) return original.call(projection, bobbing);
         pyroclast$bobbing.set(bobbing);
+        // The game divides zero by zero when a frame falls exactly on a tick. In the view, that would keep it searching for a frustum forever.
+        if (!pyroclast$bobbing.isFinite()) pyroclast$bobbing.identity();
         return projection;
     }
 

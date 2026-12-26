@@ -53,6 +53,8 @@ abstract class GameRendererMixin implements HandRenderer {
 			// The matrix is also what the game passes on to the level.
 			Matrix4f plain = new Matrix4f(pyroclast$plain);
 			pyroclast$bobbing.set(plain).invert().mul(projection);
+			// The game divides zero by zero when a frame falls exactly on a tick. In the view, that would keep it searching for a frustum forever.
+			if (!pyroclast$bobbing.isFinite()) pyroclast$bobbing.identity();
 			projection.set(plain);
 		}
 		original.call(renderer, projection);
