@@ -1,4 +1,4 @@
-package io.github.fernsehheft.pyroclast.mc1201.gl;
+package io.github.fernsehheft.pyroclast.core.gl;
 
 import java.util.ArrayList;
 import java.util.HashMap;

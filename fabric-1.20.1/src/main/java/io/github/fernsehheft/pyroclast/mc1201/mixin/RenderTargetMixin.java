@@ -1,7 +1,7 @@
 package io.github.fernsehheft.pyroclast.mc1201.mixin;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import io.github.fernsehheft.pyroclast.mc1201.gl.VkGl;
+import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;

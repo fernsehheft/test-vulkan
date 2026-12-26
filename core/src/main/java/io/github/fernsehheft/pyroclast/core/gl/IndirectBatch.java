@@ -1,4 +1,4 @@
-package io.github.fernsehheft.pyroclast.mc1201.gl;
+package io.github.fernsehheft.pyroclast.core.gl;
 
 import static org.lwjgl.opengl.GL11.GL_TRIANGLES;
 import static org.lwjgl.system.MemoryUtil.*;

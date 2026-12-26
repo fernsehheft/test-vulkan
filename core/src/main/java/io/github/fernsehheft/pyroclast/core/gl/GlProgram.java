@@ -1,4 +1,4 @@
-package io.github.fernsehheft.pyroclast.mc1201.gl;
+package io.github.fernsehheft.pyroclast.core.gl;
 
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK10.*;

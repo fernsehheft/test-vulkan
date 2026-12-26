@@ -2,7 +2,7 @@ package io.github.fernsehheft.pyroclast.mc1201;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexBuffer;
-import io.github.fernsehheft.pyroclast.mc1201.gl.IndirectBatch;
+import io.github.fernsehheft.pyroclast.core.gl.IndirectBatch;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;

@@ -1,4 +1,4 @@
-package io.github.fernsehheft.pyroclast.mc1201.gl;
+package io.github.fernsehheft.pyroclast.core.gl;
 
 import io.github.fernsehheft.pyroclast.core.Commands;
 import io.github.fernsehheft.pyroclast.core.PipelineCache;

@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * GLFW functions that deal with an OpenGL context.
  */
 public final class GlCallRedirector implements IMixinConfigPlugin {
-	private static final String FACADE = "io/github/fernsehheft/pyroclast/mc1201/gl/VkGl";
+	private static final String FACADE = "io/github/fernsehheft/pyroclast/core/gl/VkGl";
 	private static final String GLFW = "org/lwjgl/glfw/GLFW";
 
 	private Set<String> facadeMethods;

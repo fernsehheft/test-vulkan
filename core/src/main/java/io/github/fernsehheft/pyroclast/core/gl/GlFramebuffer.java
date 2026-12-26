@@ -1,4 +1,4 @@
-package io.github.fernsehheft.pyroclast.mc1201.gl;
+package io.github.fernsehheft.pyroclast.core.gl;
 
 /** A framebuffer object. A full clear is held back so it can become the load operation of the next render pass. */
 final class GlFramebuffer {

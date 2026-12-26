@@ -11,6 +11,7 @@ dependencies {
     def lwjgl = '3.3.1'
     compileOnly "org.lwjgl:lwjgl:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-glfw:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-opengl:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-vma:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-shaderc:$lwjgl"

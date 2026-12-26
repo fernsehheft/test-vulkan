@@ -3,7 +3,7 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.VertexBuffer;
-import io.github.fernsehheft.pyroclast.mc1201.gl.VkGl;
+import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
