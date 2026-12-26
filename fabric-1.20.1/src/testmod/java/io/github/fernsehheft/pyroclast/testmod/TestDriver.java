@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.Util;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
@@ -162,7 +163,8 @@ public final class TestDriver {
 		wait(20);
 		STEPS.add((mc, t) -> {
 			// Restoring must not activate the window.
-			User32.INSTANCE.ShowWindow(handle(mc), WinUser.SW_SHOWNOACTIVATE);
+			if (Util.getPlatform() == Util.OS.WINDOWS) User32.INSTANCE.ShowWindow(handle(mc), WinUser.SW_SHOWNOACTIVATE);
+			else GLFW.glfwRestoreWindow(mc.getWindow().getWindow());
 			mc.options.enableVsync().set(true);
 			return true;
 		});

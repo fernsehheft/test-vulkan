@@ -44,3 +44,43 @@ jobs:
           path: |
             fabric-1.21.11/run-ci/run.log
             fabric-1.21.11/run-ci/out
+
+  fabric-1_20_1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers vulkan-validationlayers libopenal1
+      - run: ./gradlew :fabric-1.20.1:testmodClasses :fabric-1.20.1:writeTestClientArgs
+      - name: Run the test scenes
+        working-directory: fabric-1.20.1
+        env:
+          VK_LAYER_ENABLES: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+        run: |
+          mkdir -p run-ci && cd run-ci
+          # Java does not read argument files from within argument files.
+          grep -v '^"@' ../build/test-client.args > java.args
+          printf '%s\n' soundCategory_master:0.0 pauseOnLostFocus:false enableVsync:false maxFps:260 renderDistance:5 \
+            simulationDistance:5 tutorialStep:none onboardAccessibility:false narrator:0 guiScale:2 lang:en_us > options.txt
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" "$JAVA_HOME_17_X64/bin/java" -Xmx3G -Dpyroclast.debug=true \
+            -Dtestmod.seconds=0 -Dtestmod.out=out @java.args --width 854 --height 480 > run.log 2>&1 || echo "exit code $?" | tee -a run.log
+      - name: Check the log
+        working-directory: fabric-1.20.1/run-ci
+        run: |
+          grep -aE "Pyroclast|testmod|Exception|Caused by|exit code|VUID-|SYNC-HAZARD" run.log | cut -c1-900 | head -120
+          test -f out/reloaded.png
+          ! grep -aE "VUID-|SYNC-HAZARD|UNASSIGNED-" run.log > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-1.20.1
+          path: |
+            fabric-1.20.1/run-ci/run.log
+            fabric-1.20.1/run-ci/out
