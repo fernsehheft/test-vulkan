@@ -173,14 +173,21 @@ final class VulkanPipeline implements CompiledRenderPipeline {
         VertexFormat format = info.getVertexFormat();
         List<VertexFormatElement> elements = format.getElements();
         if (elements.isEmpty()) return input;
-        VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(elements.size(), stack);
+        VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(elements.stream().mapToInt(VertexFormatElement::count).sum(), stack);
         for (int i = 0; i < elements.size(); i++) {
             VertexFormatElement element = elements.get(i);
             int offset = format.getOffset(element);
+            int bytes = VulkanConst.byteLocation(format, i);
+            if (bytes >= 0) {
+                for (int c = 0; c < element.count(); c++) {
+                    attributes.get().location(bytes + c).binding(0).offset(offset + 4 * c).format(VK_FORMAT_R8G8B8A8_UINT);
+                }
+                continue;
+            }
             boolean roomForFour = offset + 4 * element.type().size() <= format.getVertexSize();
-            attributes.get(i).location(i).binding(0).offset(offset).format(VulkanConst.vertexFormat(element, roomForFour));
+            attributes.get().location(i).binding(0).offset(offset).format(VulkanConst.vertexFormat(element, roomForFour));
         }
-        return input.pVertexAttributeDescriptions(attributes)
+        return input.pVertexAttributeDescriptions(attributes.flip())
                 .pVertexBindingDescriptions(VkVertexInputBindingDescription.calloc(1, stack)
                         .binding(0).stride(format.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX));
     }

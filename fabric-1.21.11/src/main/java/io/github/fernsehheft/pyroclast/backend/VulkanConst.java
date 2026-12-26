@@ -58,6 +58,22 @@ final class VulkanConst {
     }
 
     /** @param roomForFour whether a fourth component would still be inside the vertex */
+    /**
+     * The first of several locations for an element whose floats are not aligned, or -1 for a normal element. The game's
+     * line vertices are 23 bytes long; Vulkan only allows that for formats made of single bytes, so the shader puts
+     * these floats together from four bytes each.
+     */
+    static int byteLocation(VertexFormat format, int element) {
+        int next = format.getElements().size();
+        for (int i = 0; i < format.getElements().size(); i++) {
+            VertexFormatElement e = format.getElements().get(i);
+            boolean split = e.type() == VertexFormatElement.Type.FLOAT && (format.getVertexSize() % 4 != 0 || format.getOffset(e) % 4 != 0);
+            if (i == element) return split ? next : -1;
+            if (split) next += e.count();
+        }
+        throw new IllegalArgumentException("No vertex element " + element);
+    }
+
     static int vertexFormat(VertexFormatElement element, boolean roomForFour) {
         boolean normalized = element.usage() == VertexFormatElement.Usage.NORMAL || element.usage() == VertexFormatElement.Usage.COLOR;
         int count = element.count();

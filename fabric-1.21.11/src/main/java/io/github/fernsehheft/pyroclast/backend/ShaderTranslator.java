@@ -116,6 +116,8 @@ final class ShaderTranslator {
                 int location = attributes.getElementAttributeNames().indexOf(name);
                 // OpenGL feeds a constant to attributes that the vertex format lacks.
                 if (location < 0) return "const " + type + " " + name + " = " + type + "(0);";
+                int bytes = VulkanConst.byteLocation(attributes, location);
+                if (bytes >= 0) return joinFloats(type, name, bytes, attributes.getElements().get(location).count());
                 String fed = attributeType(attributes.getElements().get(location), type);
                 if (fed.equals(type)) return "layout(location = " + location + ") in " + type + " " + name + ";";
                 // OpenGL tolerates a shader that reads integers as floats, Vulkan does not.
@@ -153,6 +155,18 @@ final class ShaderTranslator {
             if (location == null) return "const " + type + " " + name + " = " + type + "(0);";
             return "layout(location = " + location + ") " + m.group(1) + "in " + type + " " + name + ";";
         });
+    }
+
+    private static String joinFloats(String type, String name, int location, int count) {
+        StringBuilder inputs = new StringBuilder();
+        StringBuilder values = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            String input = "pyroclast_in_" + name + i;
+            inputs.append("layout(location = ").append(location + i).append(") in uvec4 ").append(input).append(";\n");
+            values.append(i == 0 ? "" : ", ").append("uintBitsToFloat(").append(input).append(".x | ").append(input).append(".y << 8 | ")
+                    .append(input).append(".z << 16 | ").append(input).append(".w << 24)");
+        }
+        return inputs + type + " " + name + " = " + type + "(" + values + ");";
     }
 
     /** The declared type with the component type that the vertex data really has. */

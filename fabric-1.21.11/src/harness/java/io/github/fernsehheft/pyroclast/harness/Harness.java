@@ -39,7 +39,7 @@ public final class Harness {
     private static final String WORLD = "harness";
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "fullscreen" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "dimensions", "fullscreen" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -116,6 +116,7 @@ public final class Harness {
             commands(mc, "kill @e[type=!player]", "clear @a", "gamemode spectator @a");
         }
         if (MODE.contains("extras")) extras(mc);
+        if (MODE.contains("dimensions")) dimensions(mc);
         if (MODE.contains("fullscreen")) {
             run(() -> mc.getWindow().toggleFullScreen());
             settle(mc);
@@ -141,7 +142,7 @@ public final class Harness {
         run(mc::stop);
     }
 
-    /** Rarely used parts of the renderer: other dimensions, post effects, reloads, and changes of the window. */
+    /** Rarely used parts of the renderer: post effects, reloads, and changes of the window. */
     private static void extras(Minecraft mc) {
         commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 0 0",
                 "summon cow 2 111 6 {NoAI:1b,NoGravity:1b,Glowing:1b}", "fill -3 109 4 -1 112 5 minecraft:lime_stained_glass");
@@ -178,18 +179,27 @@ public final class Harness {
         steps.add(new Step(() -> reloaded[0] && mc.getOverlay() == null, 2400));
         settle(mc);
         shot(mc, "reloaded");
+        run(() -> mc.getWindow().setWindowed(1280, 720));
+        settle(mc);
+    }
+
+    private static void dimensions(Minecraft mc) {
         commands(mc, "execute in minecraft:the_nether run tp @a 0.5 70 0.5 0 0");
         steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.NETHER && mc.screen == null, 600));
+        commands(mc, "execute in minecraft:the_nether run fill -14 60 -4 14 85 24 minecraft:air");
         settle(mc);
+        pause(200);
         shot(mc, "nether");
         commands(mc, "execute in minecraft:the_end run tp @a 60 75 0 90 10");
         steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.END && mc.screen == null, 600));
         settle(mc);
-        shot(mc, "end");
+        // Light flashes at random times change the colors here.
+        for (int i = 1; i <= 4; i++) {
+            pause(60);
+            shot(mc, "end_" + i);
+        }
         commands(mc, "execute in minecraft:overworld run tp @a 0.5 110 0.5 0 15");
         steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.OVERWORLD && mc.screen == null, 600));
-        run(() -> mc.getWindow().setWindowed(1280, 720));
-        settle(mc);
     }
 
     private static void run(Runnable action) {

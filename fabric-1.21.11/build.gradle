@@ -16,7 +16,7 @@ sourceSets {
 
 loom {
     mods {
-        pyroclast { sourceSet sourceSets.main; sourceSet project(':core').sourceSets.main }
+        pyroclast { sourceSet sourceSets.main }
         'pyroclast-harness' { sourceSet sourceSets.harness }
     }
     runs {
