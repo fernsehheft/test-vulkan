@@ -16,7 +16,22 @@ The compiled core is merged into each mod jar.
 
 This version renders through an internal GPU abstraction (`GpuDevice`,
 `CommandEncoder`, `RenderPass`). The mod supplies a Vulkan implementation of
-it and creates the window without an OpenGL context.
+it in `backend/` and creates the window without an OpenGL context.
+
+- `VulkanCommandEncoder` keeps a rendering scope open while the game draws to
+  the same targets. Uploads to resources that this frame has not used yet go to
+  a second command buffer that runs first, so they don't interrupt drawing.
+- `ShaderTranslator` turns the game's shaders, including those of resource
+  packs, into Vulkan GLSL.
+- `TerrainRenderer` replaces the game's loop over chunk sections. Section meshes
+  share a few large buffers (`BufferArena`), and the sections in one buffer are
+  drawn by a single indirect call. The shader reads the position and visibility
+  of each section from an array.
+- Images keep OpenGL's bottom-up row order; only presenting flips them.
+
+`src/harness` is a second mod, only for development, that visits fixed scenes,
+takes screenshots and measures frame times. `validate.yml` runs it on a software
+GPU with the Vulkan validation layer for every push.
 
 ## Minecraft 1.20.1
 
