@@ -57,6 +57,18 @@ public final class VertexLayout {
 		return base + (integer ? 4 : 2);
 	}
 
+	/** Whether shaders see the values of this format as integers. */
+	static boolean isInteger(int format) {
+		return switch (format) {
+			case VK_FORMAT_R8_UINT, VK_FORMAT_R8_SINT, VK_FORMAT_R8G8_UINT, VK_FORMAT_R8G8_SINT, VK_FORMAT_R8G8B8_UINT, VK_FORMAT_R8G8B8_SINT,
+				VK_FORMAT_R8G8B8A8_UINT, VK_FORMAT_R8G8B8A8_SINT, VK_FORMAT_R16_UINT, VK_FORMAT_R16_SINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16_SINT,
+				VK_FORMAT_R16G16B16_UINT, VK_FORMAT_R16G16B16_SINT, VK_FORMAT_R16G16B16A16_UINT, VK_FORMAT_R16G16B16A16_SINT,
+				VK_FORMAT_R32_UINT, VK_FORMAT_R32_SINT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32_SINT, VK_FORMAT_R32G32B32_UINT, VK_FORMAT_R32G32B32_SINT,
+				VK_FORMAT_R32G32B32A32_UINT, VK_FORMAT_R32G32B32A32_SINT -> true;
+			default -> false;
+		};
+	}
+
 	private static int pick(int components, int... formats) {
 		return formats[components - 1];
 	}

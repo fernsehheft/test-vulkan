@@ -143,7 +143,9 @@ final class Pipelines {
 				VkVertexInputAttributeDescription.calloc(program.attributes.size() + (instanced ? 1 : 0), stack);
 			for (GlslTranslator.Attribute a : program.attributes) {
 				int format = a.location() < layout.formats.length ? layout.formats[a.location()] : VK_FORMAT_UNDEFINED;
-				if (format != VK_FORMAT_UNDEFINED) {
+				// Some of the game's shaders declare an integer attribute as float and never use it.
+				// OpenGL leaves its value undefined and Vulkan forbids it, so it gets the default.
+				if (format != VK_FORMAT_UNDEFINED && VertexLayout.isInteger(format) == a.integer()) {
 					attributes.get().set(a.location(), VERTEX_BINDING, format, layout.offsets[a.location()]);
 				} else if (a.integer()) {
 					attributes.get().set(a.location(), DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SINT, 16);

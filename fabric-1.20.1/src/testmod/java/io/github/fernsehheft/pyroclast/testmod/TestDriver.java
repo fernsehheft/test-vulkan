@@ -140,7 +140,46 @@ public final class TestDriver {
 		});
 		wait(5);
 		shot("creeper-effect");
+		extras();
 		window();
+	}
+
+	/** Things the game draws with shaders of their own, and the other dimensions. */
+	private static void extras() {
+		STEPS.add((mc, t) -> {
+			mc.gameRenderer.shutdownEffect();
+			mc.options.graphicsMode().set(GraphicsStatus.FANCY);
+			mc.levelRenderer.allChanged();
+			mc.getEntityRenderDispatcher().setRenderHitBoxes(true);
+			mc.debugRenderer.switchRenderChunkborder();
+			return true;
+		});
+		commands("kill @e[type=!player]", "weather rain", "fill 2 151 3 4 151 3 minecraft:end_portal", "fill 4 150 7 6 150 9 minecraft:iron_block",
+			"setblock 5 151 8 minecraft:beacon", "setblock 0 151 2 minecraft:oak_sign{front_text:{messages:['\"Vulkan\"','\"Test\"','\"\"','\"\"']}} replace",
+			"setblock -2 151 2 minecraft:chest", "summon item_frame -3 152 5 {Facing:2b,Item:{id:\"clock\",Count:1b}}",
+			"summon text_display 0 153 2 {text:'\"display\"',billboard:\"center\",see_through:1b}", "summon lightning_bolt 3 151 20",
+			"summon sheep 1 151 2 {NoAI:1b}", "summon end_crystal -4 151 3", "summon experience_orb -1 151 0 {Value:100}");
+		wait(20);
+		terrain();
+		shot("extras");
+		STEPS.add((mc, t) -> {
+			mc.getEntityRenderDispatcher().setRenderHitBoxes(false);
+			mc.debugRenderer.switchRenderChunkborder();
+			return true;
+		});
+		dimension("the_nether", 0, 90, 0);
+		dimension("the_end", 60, 90, 0);
+		commands("execute in minecraft:overworld run tp @s 0 151 -4 0 10", "weather clear");
+		wait(60);
+	}
+
+	private static void dimension(String name, int x, int y, int z) {
+		commands("execute in minecraft:" + name + " run tp @s " + x + " " + y + " " + z + " 90 20", "fill ~-2 ~-1 ~-2 ~2 ~4 ~2 minecraft:air",
+			"execute in minecraft:" + name + " run setblock " + x + " " + (y - 1) + " " + z + " minecraft:glass");
+		STEPS.add((mc, t) -> mc.level.dimension().location().getPath().equals(name) && mc.screen == null);
+		wait(40);
+		terrain();
+		shot(name);
 	}
 
 	/** Everything that recreates the swapchain or all textures while the game is running. */
@@ -183,6 +222,16 @@ public final class TestDriver {
 		terrain();
 		shot("reloaded");
 		windowShot("reloaded-window");
+		// On Windows this would switch the mode of the real display, even from a hidden desktop.
+		if (Util.getPlatform() == Util.OS.WINDOWS) return;
+		for (String name : new String[] {"fullscreen", "windowed-again"}) {
+			STEPS.add((mc, t) -> {
+				mc.getWindow().toggleFullScreen();
+				return true;
+			});
+			wait(20);
+			windowShot(name);
+		}
 	}
 
 	private static WinDef.HWND handle(Minecraft mc) {
