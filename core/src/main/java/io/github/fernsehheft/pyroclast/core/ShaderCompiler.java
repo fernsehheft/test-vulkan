@@ -67,6 +67,16 @@ public final class ShaderCompiler implements AutoCloseable {
         }
     }
 
+    /** Programs of shader packs can be larger than the stack that LWJGL puts texts on. */
+    public static long toSpirv(long compiler, String source, int kind, String name, long options) {
+        ByteBuffer text = MemoryUtil.memUTF8(source, false);
+        try (MemoryStack stack = stackPush()) {
+            return shaderc_compile_into_spv(compiler, text, kind, stack.UTF8(name), stack.UTF8("main"), options);
+        } finally {
+            MemoryUtil.memFree(text);
+        }
+    }
+
     /** Compiles to a VkShaderModule owned by the caller. */
     public long compile(String source, Stage stage, String name) {
         Path file = cache == null ? null : cache.resolve(key(source, stage) + ".spv");
@@ -78,7 +88,7 @@ public final class ShaderCompiler implements AutoCloseable {
                 MemoryUtil.memFree(cached);
             }
         }
-        long result = shaderc_compile_into_spv(compiler, source, stage.kind, name, "main", options);
+        long result = toSpirv(compiler, source, stage.kind, name, options);
         try {
             checkResult(result, name);
             ByteBuffer spirv = shaderc_result_get_bytes(result);

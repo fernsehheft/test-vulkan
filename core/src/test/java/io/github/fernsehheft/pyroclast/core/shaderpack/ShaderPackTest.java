@@ -13,22 +13,41 @@ import org.junit.jupiter.api.Test;
 
 /** Translates packs and lets the real compiler judge the result. Needs no graphics card. */
 class ShaderPackTest {
-    static final Map<String, String> MACROS = Map.of("MC_VERSION", "12111", "MC_GL_VERSION", "460", "MC_GLSL_VERSION", "460", "IS_IRIS", "", "MC_HAND_DEPTH", "0.125");
-    /** Stands for the game's side with everything as constants or simple inputs. */
-    static final Glue GLUE = new Glue("test", """
-            layout(@matrices@) uniform TestMatrices { mat4 pyro_ModelView; mat4 pyro_Projection; mat4 pyro_TextureMatrix0; };
-            """, """
-            layout(location = 0) in vec3 pyro_inPosition;
-            #define pyro_Vertex vec4(pyro_inPosition, 1.0)
-            #define pyro_Color vec4(1.0)
-            #define pyro_Normal vec3(0.0, 1.0, 0.0)
-            #define pyro_TexCoord0 vec4(0.0, 0.0, 0.0, 1.0)
-            #define pyro_TexCoord1 vec4(0.0, 0.0, 0.0, 1.0)
-            #define pyro_TexCoord2 vec4(0.0, 0.0, 0.0, 1.0)
-            """, List.of(new Glue.Buffer("matrices", Glue.BufferKind.UNIFORM)),
-            "layout(@vertices@, std430) readonly buffer TestVertices { float pyro_pullData[]; };\nvec4 pyro_pullMid() { return vec4(pyro_pullData[0]); }\n",
-            List.of(new Glue.Buffer("vertices", Glue.BufferKind.STORAGE)),
-            Map.of("mc_Entity", "vec4(10001.0)", "mc_midTexCoord", "pyro_pullMid()"), Map.of("entityId", "pyro_drawIds.x"), Map.of("entityColor", "vec4(0.0)"));
+    static final Map<String, String> MACROS = new java.util.HashMap<>(PackMacros.stages());
+
+    static {
+        MACROS.putAll(Map.of("MC_VERSION", "12111", "MC_GL_VERSION", "460", "MC_GLSL_VERSION", "460", "IS_IRIS", "", "MC_HAND_DEPTH", "0.125"));
+    }
+
+    static final Glue TERRAIN = glue(true, false, "Position", "Color", "UV0", "UV2", "Normal");
+    static final Glue ENTITIES = glue(false, false, "Position", "Color", "UV0", "UV1", "UV2", "Normal");
+    static final Glue LINES = glue(false, true, "Position", "Color", "Normal", "LineWidth");
+
+    /** What the mods supply for a vertex format. */
+    private static Glue glue(boolean terrain, boolean lines, String... names) {
+        StringBuilder inputs = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            String type = switch (names[i]) {
+                case "Color" -> "vec4";
+                case "UV0" -> "vec2";
+                case "UV1", "UV2" -> "ivec2";
+                case "LineWidth" -> "float";
+                default -> "vec3";
+            };
+            inputs.append("layout(location = ").append(i).append(") in ").append(type).append(" pyro_in").append(names[i]).append(";\n");
+        }
+        boolean entity = List.of(names).contains("UV1");
+        return new GameGlue("test", """
+                layout(@matrices@) uniform TestMatrices {
+                    mat4 pyro_ModelView; mat4 pyro_Projection; mat4 pyro_TextureMatrix0; vec4 pyro_ColorModulator; vec2 pyro_ScreenSize;
+                };
+                """, List.of(new Glue.Buffer("matrices", Glue.BufferKind.UNIFORM)), inputs.toString(), java.util.Set.of(names), "pyro_inPosition",
+                terrain, lines, !lines, 32, 0, 16, entity).create();
+    }
+
+    private static Glue glueFor(String program) {
+        return program.matches("gbuffers_(line|basic).*") ? LINES : program.matches(".*(entities|hand|block|spidereyes|glint).*") ? ENTITIES : TERRAIN;
+    }
 
     static ShaderPack testPack(Map<String, String> options) throws IOException {
         Path path = Path.of("..", "tools", "testpack");
@@ -55,14 +74,14 @@ class ShaderPackTest {
             }
             for (Map<GlslTransformer.Stage, Preprocessor.Result> stages : variants) {
                 try {
-                    GlslTransformer.transform(stages, geometry ? GLUE : Glue.FULLSCREEN, geometry).sources().forEach((stage, source) -> {
+                    GlslTransformer.transform(stages, geometry ? glueFor(program.replaced()) : Glue.FULLSCREEN, geometry).sources().forEach((stage, source) -> {
                         int kind = switch (stage) {
                             case VERTEX -> shaderc_glsl_vertex_shader;
                             case GEOMETRY -> shaderc_glsl_geometry_shader;
                             case FRAGMENT -> shaderc_glsl_fragment_shader;
                             case COMPUTE -> shaderc_glsl_compute_shader;
                         };
-                        long result = shaderc_compile_into_spv(compiler, source, kind, program.replaced() + "." + stage, "main", options);
+                        long result = io.github.fernsehheft.pyroclast.core.ShaderCompiler.toSpirv(compiler, source, kind, program.replaced() + "." + stage, options);
                         if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
                             String message = shaderc_result_get_error_message(result);
                             problems.add(message.lines().limit(4).reduce("", (a, b) -> a + b + "\n"));

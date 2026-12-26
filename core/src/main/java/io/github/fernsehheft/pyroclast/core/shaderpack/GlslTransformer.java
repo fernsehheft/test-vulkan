@@ -77,6 +77,11 @@ public final class GlslTransformer {
             Map.entry("gl_FogFragCoord", "pyro_FogFragCoord"), Map.entry("gl_TexCoord", "pyro_TexCoordArray"), Map.entry("gl_Fog", "pyro_Fog"),
             Map.entry("gl_VertexID", "gl_VertexIndex"), Map.entry("gl_InstanceID", "(gl_InstanceIndex - gl_BaseInstance)"));
 
+    private static final Map<String, String> IMPLICIT = Map.ofEntries(Map.entry("modelViewMatrix", "mat4"), Map.entry("modelViewMatrixInverse", "mat4"),
+            Map.entry("projectionMatrix", "mat4"), Map.entry("projectionMatrixInverse", "mat4"), Map.entry("normalMatrix", "mat3"),
+            Map.entry("textureMatrix", "mat4"), Map.entry("vaPosition", "vec3"), Map.entry("vaColor", "vec4"), Map.entry("vaNormal", "vec3"),
+            Map.entry("vaUV0", "vec2"), Map.entry("vaUV2", "ivec2"));
+
     private static final String HEADER = "#version 460\n#extension GL_EXT_control_flow_attributes : enable\n";
     private static final String LIBRARY = """
             vec4 pyro_shadow2D(sampler2DShadow s, vec3 p) { return vec4(texture(s, p)); }
@@ -265,7 +270,25 @@ public final class GlslTransformer {
             }
         }
 
+        /** Some packs use these names without a declaration, and mods for shader packs add it. */
+        private void declareMissing() {
+            Set<String> used = new java.util.HashSet<>();
+            Set<String> known = new java.util.HashSet<>();
+            for (List<String> statement : statements) {
+                used.addAll(statement);
+                Declaration d = parse(statement);
+                if (d != null && d.declarators != null) for (Declarator v : d.declarators) known.add(v.name);
+            }
+            IMPLICIT.forEach((name, type) -> {
+                if (!used.contains(name) || known.contains(name)) return;
+                String expression = glue.uniforms().get(name);
+                if (expression == null && stage == Stage.VERTEX) expression = glue.attributes().get(name);
+                if (expression != null) global(type, name, expression);
+            });
+        }
+
         void translate() {
+            declareMissing();
             for (List<String> statement : statements) {
                 Declaration d = parse(statement);
                 if (d == null || !declare(d)) statement.forEach(body::append);

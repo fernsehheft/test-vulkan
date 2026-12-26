@@ -19,6 +19,12 @@ public final class PackMacros {
         return Math.max(0, STAGES.indexOf(name));
     }
 
+    static Map<String, String> stages() {
+        Map<String, String> result = new HashMap<>();
+        for (int i = 0; i < STAGES.size(); i++) result.put("MC_RENDER_STAGE_" + STAGES.get(i), String.valueOf(i));
+        return result;
+    }
+
     /** @param minecraft for example 12111 for 1.21.11 */
     public static Map<String, String> create(VulkanContext ctx, int minecraft) {
         Map<String, String> result = new HashMap<>();
@@ -36,7 +42,7 @@ public final class PackMacros {
         result.put("MC_RENDER_QUALITY", "1.0");
         result.put("MC_SHADOW_QUALITY", "1.0");
         result.put("MC_HAND_DEPTH", "0.125");
-        for (int i = 0; i < STAGES.size(); i++) result.put("MC_RENDER_STAGE_" + STAGES.get(i), String.valueOf(i));
+        result.putAll(stages());
         result.put("PYROCLAST", "");
         // Packs test for Iris to find out whether they may use extensions of the format, such as more color buffers.
         result.put("IS_IRIS", "");
