@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "pyroclast-harness",
+  "version": "1",
+  "name": "Pyroclast test harness",
+  "description": "Drives the game without a user for tests. Not part of the released mod.",
+  "environment": "client",
+  "mixins": ["pyroclast-harness.mixins.json"]
+}

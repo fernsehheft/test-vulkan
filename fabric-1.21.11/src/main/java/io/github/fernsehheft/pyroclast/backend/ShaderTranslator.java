@@ -1,0 +1,120 @@
+package io.github.fernsehheft.pyroclast.backend;
+
+import io.github.fernsehheft.pyroclast.core.VulkanException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Rewrites Minecraft's desktop GLSL into Vulkan GLSL. OpenGL matches shader
+ * inputs, outputs and resources by name when linking; Vulkan needs explicit
+ * numbers, so both stages of a pipeline are translated together.
+ *
+ * <p>The input must already be preprocessed, so that every declaration that is
+ * still in the text is really active.
+ */
+final class ShaderTranslator {
+    enum ResourceKind { UNIFORM_BUFFER, TEXEL_BUFFER, SAMPLER }
+
+    record Resource(String name, ResourceKind kind, int binding) {}
+
+    record Result(String vertex, String fragment, List<Resource> resources) {}
+
+    private static final Pattern BLOCK = Pattern.compile("layout\\s*\\(\\s*std140\\s*\\)\\s*uniform\\s+(\\w+)\\s*\\{");
+    private static final Pattern OPAQUE = Pattern.compile("(?m)^\\s*uniform\\s+(?:(?:low|medium|high)p\\s+)?([iu]?sampler\\w+)\\s+(\\w+)\\s*;");
+    private static final Pattern INTERFACE = Pattern.compile(
+            "(?m)^[ \\t]*((?:(?:flat|smooth|noperspective|centroid)\\s+)*)(in|out)\\s+(?:(?:low|medium|high)p\\s+)?(\\w+)\\s+(\\w+)\\s*;");
+    private static final Pattern VERSION = Pattern.compile("(?m)^\\s*#version.*$");
+    private static final Pattern LINE = Pattern.compile("(?m)^\\s*#line.*$");
+    private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)");
+    /** Words that are free in GLSL 330 but reserved in Vulkan GLSL 450. */
+    private static final Pattern RESERVED = Pattern.compile("\\b(sampler|sample|buffer|shared|patch|texture2D)\\b(?!\\s*\\()");
+
+    private final Map<String, Resource> resources = new LinkedHashMap<>();
+    private final Map<String, Integer> varyings = new HashMap<>();
+
+    static Result translate(String vertex, String fragment, List<String> attributes) {
+        ShaderTranslator t = new ShaderTranslator();
+        String vs = t.vertex(t.common(vertex), attributes);
+        String fs = t.fragment(t.common(fragment));
+        return new Result(vs, fs, List.copyOf(t.resources.values()));
+    }
+
+    private String common(String source) {
+        source = VERSION.matcher(source).replaceAll("");
+        source = LINE.matcher(source).replaceAll("");
+        source = RESERVED.matcher(source).replaceAll("$1_");
+        source = BLOCK.matcher(source).replaceAll(m ->
+                "layout(std140, binding = " + bind(m.group(1), ResourceKind.UNIFORM_BUFFER) + ") uniform " + m.group(1) + " {");
+        source = OPAQUE.matcher(source).replaceAll(m -> {
+            ResourceKind kind = m.group(1).endsWith("Buffer") ? ResourceKind.TEXEL_BUFFER : ResourceKind.SAMPLER;
+            return "layout(binding = " + bind(m.group(2), kind) + ") uniform " + m.group(1) + " " + m.group(2) + ";";
+        });
+        return "#version 450\n" + source;
+    }
+
+    private int bind(String name, ResourceKind kind) {
+        Resource r = resources.computeIfAbsent(name, n -> new Resource(n, kind, resources.size()));
+        if (r.kind() != kind) throw new VulkanException("Shader resource " + name + " has a different type in each stage");
+        return r.binding();
+    }
+
+    private String vertex(String source, List<String> attributes) {
+        int[] next = {0};
+        source = INTERFACE.matcher(source).replaceAll(m -> {
+            String type = m.group(3);
+            String name = m.group(4);
+            if (m.group(2).equals("in")) {
+                int location = attributes.indexOf(name);
+                // OpenGL feeds a constant to attributes that the vertex format lacks.
+                if (location < 0) return "const " + type + " " + name + " = " + type + "(0);";
+                return "layout(location = " + location + ") in " + type + " " + name + ";";
+            }
+            int location = next[0];
+            next[0] += slots(type);
+            varyings.put(name, location);
+            return "layout(location = " + location + ") " + m.group(1) + "out " + type + " " + name + ";";
+        });
+        source = source.replaceAll("\\bgl_VertexID\\b", "gl_VertexIndex").replaceAll("\\bgl_InstanceID\\b", "gl_InstanceIndex");
+        Matcher main = MAIN.matcher(source);
+        if (!main.find()) throw new VulkanException("Vertex shader has no main function");
+        // OpenGL clips depth to -w..w, Vulkan to 0..w. "invariant" keeps passes
+        // that redraw the same geometry with an EQUAL depth test exact.
+        return main.replaceFirst("invariant gl_Position;\nvoid pyroclast_main()") + """
+
+                void main() {
+                    pyroclast_main();
+                    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+                }
+                """;
+    }
+
+    private String fragment(String source) {
+        int[] nextOutput = {0};
+        return INTERFACE.matcher(source).replaceAll(m -> {
+            String type = m.group(3);
+            String name = m.group(4);
+            if (m.group(2).equals("out")) {
+                return "layout(location = " + nextOutput[0]++ + ") out " + type + " " + name + ";";
+            }
+            Integer location = varyings.get(name);
+            if (location == null) return "const " + type + " " + name + " = " + type + "(0);";
+            return "layout(location = " + location + ") " + m.group(1) + "in " + type + " " + name + ";";
+        });
+    }
+
+    private static int slots(String type) {
+        return switch (type) {
+            case "mat2" -> 2;
+            case "mat3" -> 3;
+            case "mat4" -> 4;
+            default -> 1;
+        };
+    }
+
+    private ShaderTranslator() {}
+}

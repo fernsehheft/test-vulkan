@@ -6,6 +6,24 @@ base { archivesName = 'pyroclast-mc1.21.11' }
 
 def lwjgl = '3.3.3'
 
+// Drives the game for automated tests; never packaged into the mod.
+sourceSets {
+    harness {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+loom {
+    mods {
+        pyroclast { sourceSet sourceSets.main; sourceSet project(':core').sourceSets.main }
+        'pyroclast-harness' { sourceSet sourceSets.harness }
+    }
+    runs {
+        client { source sourceSets.harness }
+    }
+}
+
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.11'
     mappings loom.officialMojangMappings()
@@ -35,4 +53,22 @@ tasks.withType(JavaCompile).configureEach { options.release = 21 }
 jar {
     from project(':core').sourceSets.main.output
     from rootProject.file('LICENSE')
+}
+
+// Writes everything needed to start the game directly with java, so that
+// tools/hidden_run.py can do it without going through the Gradle daemon.
+tasks.register('writeLaunchArgs') {
+    dependsOn 'classes', 'harnessClasses', 'configureClientLaunch', ':core:classes'
+    def run = tasks.named('runClient')
+    def target = layout.buildDirectory.file('launch.args')
+    outputs.upToDateWhen { false }
+    doLast {
+        def task = run.get()
+        def quote = { '"' + it.toString().replace('\\', '/') + '"' }
+        // Loom's own argument file only repeats the classpath below.
+        def lines = task.allJvmArgs.findAll { !it.startsWith('@') }.collect(quote)
+        lines += ['-cp', quote(task.classpath.asPath), task.mainClass.get()]
+        lines += task.args.collect(quote)
+        target.get().asFile.text = lines.join('\n') + '\n'
+    }
 }

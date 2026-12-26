@@ -1,0 +1,308 @@
+package io.github.fernsehheft.pyroclast.backend;
+
+import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.vulkan.VK10.*;
+
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.*;
+
+final class VulkanRenderPass implements RenderPass {
+    private record Texture(VulkanTextureView view, VulkanSampler sampler) {}
+
+    private final VulkanDevice device;
+    private final VulkanCommandEncoder encoder;
+    private final VkCommandBuffer cmd;
+    private final long serial;
+    private final int width;
+    private final int height;
+    private final Map<String, GpuBufferSlice> uniforms = new HashMap<>();
+    private final Map<String, Texture> textures = new HashMap<>();
+    private @Nullable VulkanPipeline pipeline;
+    private boolean resourcesDirty = true;
+    private @Nullable VulkanGpuBuffer vertexBuffer;
+    private @Nullable VulkanGpuBuffer indexBuffer;
+    private VertexFormat.IndexType indexType = VertexFormat.IndexType.INT;
+    private boolean scissor;
+    private int scissorX, scissorY, scissorWidth, scissorHeight;
+    private int debugGroups;
+    private boolean closed;
+
+    VulkanRenderPass(VulkanDevice device, VulkanCommandEncoder encoder, int width, int height) {
+        this.device = device;
+        this.encoder = encoder;
+        this.cmd = device.commands.cmd();
+        this.serial = device.commands.currentSerial();
+        this.width = width;
+        this.height = height;
+    }
+
+    private void requireOpen() {
+        if (closed) throw new IllegalStateException("Can't use a closed render pass");
+    }
+
+    @Override
+    public void pushDebugGroup(Supplier<String> label) {
+        requireOpen();
+        debugGroups++;
+    }
+
+    @Override
+    public void popDebugGroup() {
+        requireOpen();
+        if (debugGroups == 0) throw new IllegalStateException("Can't pop more debug groups than was pushed!");
+        debugGroups--;
+    }
+
+    @Override
+    public void setPipeline(RenderPipeline newPipeline) {
+        if (pipeline != null && pipeline.info == newPipeline) return;
+        pipeline = device.pipeline(newPipeline);
+        resourcesDirty = true;
+    }
+
+    @Override
+    public void bindTexture(String name, @Nullable GpuTextureView view, @Nullable GpuSampler sampler) {
+        if (view == null || sampler == null) textures.remove(name);
+        else textures.put(name, new Texture((VulkanTextureView) view, (VulkanSampler) sampler));
+        resourcesDirty = true;
+    }
+
+    @Override
+    public void setUniform(String name, GpuBuffer buffer) {
+        setUniform(name, buffer.slice());
+    }
+
+    @Override
+    public void setUniform(String name, GpuBufferSlice slice) {
+        if (slice.offset() % device.getUniformOffsetAlignment() != 0) {
+            throw new IllegalArgumentException("Uniform buffer offset must be aligned to " + device.getUniformOffsetAlignment());
+        }
+        uniforms.put(name, slice);
+        resourcesDirty = true;
+    }
+
+    @Override
+    public void enableScissor(int x, int y, int width, int height) {
+        scissor = true;
+        scissorX = x;
+        scissorY = y;
+        scissorWidth = width;
+        scissorHeight = height;
+    }
+
+    @Override
+    public void disableScissor() {
+        scissor = false;
+    }
+
+    @Override
+    public void setVertexBuffer(int slot, GpuBuffer buffer) {
+        if (slot != 0) throw new IllegalArgumentException("Vertex buffer slot is out of range: " + slot);
+        vertexBuffer = (VulkanGpuBuffer) buffer;
+    }
+
+    @Override
+    public void setIndexBuffer(GpuBuffer buffer, VertexFormat.IndexType type) {
+        indexBuffer = (VulkanGpuBuffer) buffer;
+        indexType = type;
+    }
+
+    @Override
+    public void drawIndexed(int baseVertex, int firstIndex, int count, int instances) {
+        requireOpen();
+        if (!prepare()) return;
+        bindVertexBuffer();
+        bindIndexBuffer();
+        vkCmdDrawIndexed(cmd, count, instances, firstIndex, baseVertex, 0);
+    }
+
+    @Override
+    public void draw(int firstVertex, int count) {
+        requireOpen();
+        if (!prepare()) return;
+        bindVertexBuffer();
+        vkCmdDraw(cmd, count, 1, firstVertex, 0);
+    }
+
+    @Override
+    public <T> void drawMultipleIndexed(Collection<Draw<T>> draws, @Nullable GpuBuffer sharedIndices,
+            VertexFormat.@Nullable IndexType sharedType, Collection<String> perDrawUniforms, T argument) {
+        requireOpen();
+        if (draws.isEmpty()) return;
+        boolean first = true;
+        UniformUploader uploader = this::pushUniform;
+        for (Draw<T> draw : draws) {
+            BiConsumer<T, UniformUploader> uniformUploader = draw.uniformUploaderConsumer();
+            if (first) {
+                // The first draw also binds everything the draws have in common.
+                if (uniformUploader != null) uniformUploader.accept(argument, uniforms::put);
+                resourcesDirty = true;
+                if (!prepare()) return;
+                first = false;
+            } else if (uniformUploader != null) {
+                uniformUploader.accept(argument, uploader);
+            }
+            indexBuffer = (VulkanGpuBuffer) (draw.indexBuffer() == null ? sharedIndices : draw.indexBuffer());
+            VertexFormat.IndexType type = draw.indexType() == null ? sharedType : draw.indexType();
+            indexType = type == null ? VertexFormat.IndexType.SHORT : type;
+            vertexBuffer = (VulkanGpuBuffer) draw.vertexBuffer();
+            bindVertexBuffer();
+            bindIndexBuffer();
+            vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), 0, 0);
+        }
+        // The per-draw uniforms were changed behind the map's back.
+        resourcesDirty = true;
+    }
+
+    /** Binds pipeline, resources and scissor. Returns false if the pipeline cannot be used. */
+    private boolean prepare() {
+        if (pipeline == null) throw new IllegalStateException("Can't draw without a render pipeline");
+        if (!pipeline.isValid()) return false;
+        long handle = pipeline.variant(encoder.colorFormat(), encoder.depthFormat());
+        if (encoder.boundPipeline != handle) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, handle);
+            encoder.boundPipeline = handle;
+        }
+        if (resourcesDirty) {
+            pushResources();
+            resourcesDirty = false;
+        }
+        applyScissor();
+        return true;
+    }
+
+    private void applyScissor() {
+        int x = 0, y = 0, w = width, h = height;
+        if (scissor) {
+            x = Math.clamp(scissorX, 0, width);
+            y = Math.clamp(scissorY, 0, height);
+            w = Math.max(0, Math.min(scissorX + scissorWidth, width) - x);
+            h = Math.max(0, Math.min(scissorY + scissorHeight, height) - y);
+        }
+        if (encoder.scissorX == x && encoder.scissorY == y && encoder.scissorWidth == w && encoder.scissorHeight == h) return;
+        encoder.scissorX = x;
+        encoder.scissorY = y;
+        encoder.scissorWidth = w;
+        encoder.scissorHeight = h;
+        try (MemoryStack stack = stackPush()) {
+            VkRect2D.Buffer rect = VkRect2D.malloc(1, stack);
+            rect.offset().set(x, y);
+            rect.extent().set(w, h);
+            vkCmdSetScissor(cmd, 0, rect);
+        }
+    }
+
+    private void pushResources() {
+        ShaderTranslator.Resource[] resources = pipeline.resources;
+        if (resources.length == 0) return;
+        try (MemoryStack stack = stackPush()) {
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(resources.length, stack);
+            for (int i = 0; i < resources.length; i++) {
+                ShaderTranslator.Resource resource = resources[i];
+                VkWriteDescriptorSet write = writes.get(i).sType$Default()
+                        .dstBinding(resource.binding())
+                        .descriptorCount(1)
+                        .descriptorType(VulkanPipeline.descriptorType(resource.kind()));
+                switch (resource.kind()) {
+                    case SAMPLER -> {
+                        Texture texture = textures.get(resource.name());
+                        VulkanTextureView view = texture == null ? device.missingTexture : texture.view;
+                        VulkanSampler sampler = texture == null ? device.missingSampler : texture.sampler;
+                        view.texture.usedSerial = serial;
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                                .imageView(view.handle).sampler(sampler.handle).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                    }
+                    case UNIFORM_BUFFER -> write.pBufferInfo(bufferInfo(stack, uniform(resource.name())));
+                    case TEXEL_BUFFER -> {
+                        VulkanGpuBuffer buffer = (VulkanGpuBuffer) uniform(resource.name()).buffer();
+                        TextureFormat format = pipeline.texelFormats[i];
+                        buffer.usedSerial = serial;
+                        write.pTexelBufferView(stack.longs(buffer.texelView(format)));
+                    }
+                }
+            }
+            KHRPushDescriptor.vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout, 0, writes);
+        }
+    }
+
+    private GpuBufferSlice uniform(String name) {
+        GpuBufferSlice slice = uniforms.get(name);
+        if (slice == null) throw new IllegalStateException("Missing uniform " + name + " for pipeline " + pipeline.info.getLocation());
+        if (slice.buffer().isClosed()) throw new IllegalStateException("Uniform buffer " + name + " is already closed");
+        return slice;
+    }
+
+    private VkDescriptorBufferInfo.Buffer bufferInfo(MemoryStack stack, GpuBufferSlice slice) {
+        VulkanGpuBuffer buffer = (VulkanGpuBuffer) slice.buffer();
+        buffer.usedSerial = serial;
+        return VkDescriptorBufferInfo.malloc(1, stack).buffer(buffer.memory.handle).offset(buffer.base + slice.offset()).range(slice.length());
+    }
+
+    private void pushUniform(String name, GpuBufferSlice slice) {
+        for (ShaderTranslator.Resource resource : pipeline.resources) {
+            if (!resource.name().equals(name)) continue;
+            try (MemoryStack stack = stackPush()) {
+                VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack).sType$Default()
+                        .dstBinding(resource.binding())
+                        .descriptorCount(1)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+                        .pBufferInfo(bufferInfo(stack, slice));
+                KHRPushDescriptor.vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout, 0, write);
+            }
+            return;
+        }
+    }
+
+    private void bindVertexBuffer() {
+        if (vertexBuffer == null) {
+            if (!pipeline.info.getVertexFormat().getElements().isEmpty()) {
+                throw new IllegalStateException("Vertex format contains elements but no vertex buffer is bound");
+            }
+            return;
+        }
+        if (vertexBuffer.isClosed()) throw new IllegalStateException("Vertex buffer has been closed!");
+        vertexBuffer.usedSerial = serial;
+        long handle = vertexBuffer.memory.handle;
+        if (encoder.boundVertexBuffer == handle && encoder.boundVertexOffset == vertexBuffer.base) return;
+        encoder.boundVertexBuffer = handle;
+        encoder.boundVertexOffset = vertexBuffer.base;
+        try (MemoryStack stack = stackPush()) {
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(handle), stack.longs(vertexBuffer.base));
+        }
+    }
+
+    private void bindIndexBuffer() {
+        if (indexBuffer == null) throw new IllegalStateException("Missing index buffer");
+        if (indexBuffer.isClosed()) throw new IllegalStateException("Index buffer has been closed!");
+        indexBuffer.usedSerial = serial;
+        long handle = indexBuffer.memory.handle;
+        int type = VulkanConst.indexType(indexType);
+        if (encoder.boundIndexBuffer == handle && encoder.boundIndexOffset == indexBuffer.base && encoder.boundIndexType == type) return;
+        encoder.boundIndexBuffer = handle;
+        encoder.boundIndexOffset = indexBuffer.base;
+        encoder.boundIndexType = type;
+        vkCmdBindIndexBuffer(cmd, handle, indexBuffer.base, type);
+    }
+
+    @Override
+    public void close() {
+        if (closed) return;
+        if (debugGroups > 0) throw new IllegalStateException("Render pass had debug groups left open!");
+        closed = true;
+        encoder.finishPass();
+    }
+}

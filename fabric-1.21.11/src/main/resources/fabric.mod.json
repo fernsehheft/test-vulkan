@@ -8,6 +8,8 @@
   "contact": { "sources": "https://github.com/fernsehheft/test-vulkan" },
   "license": "MIT",
   "environment": "client",
+  "entrypoints": { "preLaunch": ["io.github.fernsehheft.pyroclast.PreLaunch"] },
+  "mixins": ["pyroclast.mixins.json"],
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "1.21.11",

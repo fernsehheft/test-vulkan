@@ -118,6 +118,14 @@ public final class Commands implements AutoCloseable {
         if (!current.uploadStarted) {
             current.uploadStarted = true;
             start(current.upload);
+            // Work of earlier submissions may still read what is about to be overwritten.
+            try (MemoryStack stack = stackPush()) {
+                VkMemoryBarrier2.Buffer barrier = VkMemoryBarrier2.calloc(1, stack).sType$Default()
+                        .srcStageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT).srcAccessMask(VK_ACCESS_2_MEMORY_WRITE_BIT)
+                        .dstStageMask(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT)
+                        .dstAccessMask(VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                vkCmdPipelineBarrier2(current.upload, VkDependencyInfo.calloc(stack).sType$Default().pMemoryBarriers(barrier));
+            }
         }
         return current.upload;
     }

@@ -1,0 +1,74 @@
+package io.github.fernsehheft.pyroclast.backend;
+
+import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.system.MemoryUtil.NULL;
+import static org.lwjgl.vulkan.VK10.*;
+
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.textures.TextureFormat;
+import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
+import io.github.fernsehheft.pyroclast.core.VulkanException;
+import java.nio.LongBuffer;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkBufferViewCreateInfo;
+
+/** A game buffer: either its own VkBuffer or a slice of per-frame memory. */
+final class VulkanGpuBuffer extends GpuBuffer {
+    final VulkanBuffer memory;
+    /** Offset of this buffer inside {@link #memory}. */
+    final long base;
+    private final VulkanDevice device;
+    private final boolean owned;
+    private boolean closed;
+    private long texelView = NULL;
+    /** Serial of the last submission that uses this buffer in the main command buffer. */
+    long usedSerial;
+    /** Serial of the last submission that fills this buffer in the upload command buffer. */
+    long uploadSerial;
+
+    VulkanGpuBuffer(VulkanDevice device, int usage, long size, VulkanBuffer memory) {
+        this(device, usage, size, memory, 0, true);
+    }
+
+    VulkanGpuBuffer(VulkanDevice device, int usage, long size, VulkanBuffer memory, long base, boolean owned) {
+        super(usage, size);
+        this.device = device;
+        this.memory = memory;
+        this.base = base;
+        this.owned = owned;
+    }
+
+    long texelView(TextureFormat format) {
+        if (texelView == NULL) {
+            try (MemoryStack stack = stackPush()) {
+                LongBuffer view = stack.mallocLong(1);
+                VulkanException.check(vkCreateBufferView(device.context.device, VkBufferViewCreateInfo.calloc(stack).sType$Default()
+                        .buffer(memory.handle).format(VulkanConst.format(format)).offset(base).range(size()), null, view), "vkCreateBufferView");
+                texelView = view.get(0);
+            }
+        }
+        return texelView;
+    }
+
+    /** True when no submitted or recorded GPU work still refers to this buffer. */
+    boolean isIdle() {
+        return device.commands.isComplete(usedSerial) && device.commands.isComplete(uploadSerial);
+    }
+
+    @Override
+    public boolean isClosed() {
+        return closed;
+    }
+
+    @Override
+    public void close() {
+        if (closed) return;
+        closed = true;
+        if (!owned) return;
+        long view = texelView;
+        device.commands.defer(() -> {
+            if (view != NULL) vkDestroyBufferView(device.context.device, view, null);
+            memory.destroy();
+        });
+    }
+}

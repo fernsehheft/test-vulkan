@@ -1,0 +1,264 @@
+package io.github.fernsehheft.pyroclast.backend;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+import com.mojang.blaze3d.GpuOutOfMemoryException;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.preprocessor.GlslPreprocessor;
+import com.mojang.blaze3d.shaders.ShaderSource;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
+import io.github.fernsehheft.pyroclast.core.*;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.system.MemoryUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** The Vulkan implementation of the game's GPU interface. */
+public final class VulkanDevice implements GpuDevice {
+    static final Logger LOGGER = LoggerFactory.getLogger("Pyroclast");
+    private static final int FRAMES_IN_FLIGHT = 2;
+
+    private static @Nullable VulkanDevice instance;
+    private static boolean vsync;
+
+    final VulkanContext context;
+    final Commands commands;
+    final ShaderCompiler shaders;
+    final PipelineCache pipelineCache;
+    final VulkanCommandEncoder encoder;
+    final VulkanTextureView missingTexture;
+    final VulkanSampler missingSampler;
+    private final Swapchain swapchain;
+    private final ShaderSource shaderSource;
+    private final Map<RenderPipeline, VulkanPipeline> pipelines = new IdentityHashMap<>();
+    private final long[] frameSerials = new long[FRAMES_IN_FLIGHT];
+    private int frameIndex;
+
+    public VulkanDevice(long window, ShaderSource shaderSource) {
+        this.shaderSource = shaderSource;
+        this.context = new VulkanContext(window, Boolean.getBoolean("pyroclast.validation"));
+        this.commands = new Commands(context);
+        this.swapchain = new Swapchain(context, commands);
+        this.swapchain.setVsync(vsync);
+        Path cache = FabricLoader.getInstance().getGameDir().resolve(".cache").resolve("pyroclast");
+        this.shaders = new ShaderCompiler(context, cache.resolve("shaders"));
+        this.pipelineCache = new PipelineCache(context, cache.resolve("pipelines.bin"));
+        this.encoder = new VulkanCommandEncoder(this);
+        GLFW.glfwSetWindowSizeLimits(window, -1, -1, context.maxTextureSize, context.maxTextureSize);
+        VulkanTexture missing = (VulkanTexture) createTexture("Missing", GpuTexture.USAGE_TEXTURE_BINDING, TextureFormat.RGBA8, 1, 1, 1, 1);
+        this.missingTexture = new VulkanTextureView(this, missing, 0, 1);
+        this.missingSampler = new VulkanSampler(this, AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.NEAREST, 1, OptionalDouble.empty());
+        instance = this;
+    }
+
+    public static void setVsync(boolean enabled) {
+        vsync = enabled;
+        if (instance != null) instance.swapchain.setVsync(enabled);
+    }
+
+    /** Called where the game would swap the OpenGL buffers. */
+    public static void endFrame() {
+        if (instance != null) instance.finishFrame();
+    }
+
+    private void finishFrame() {
+        encoder.endRendering();
+        long serial = swapchain.submitAndPresent();
+        encoder.onSubmitted();
+        // Limit how far the CPU runs ahead, so input stays responsive.
+        commands.await(frameSerials[frameIndex], -1L);
+        frameSerials[frameIndex] = serial;
+        frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
+    }
+
+    void present(VulkanTexture texture, int width, int height) {
+        swapchain.blit(texture.image, width, height, true);
+    }
+
+    /** Uploads data that is drawn once in this frame, without interrupting the current pass. */
+    public static GpuBuffer transientBuffer(ByteBuffer data, int usage) {
+        VulkanDevice device = instance;
+        int size = data.remaining();
+        Commands.Transient memory = device.commands.allocate(size, 16);
+        MemoryUtil.memCopy(MemoryUtil.memAddress(data), memory.address(), size);
+        return new VulkanGpuBuffer(device, usage, size, memory.buffer(), memory.offset(), false);
+    }
+
+    @Override
+    public CommandEncoder createCommandEncoder() {
+        return encoder;
+    }
+
+    @Override
+    public GpuSampler createSampler(AddressMode u, AddressMode v, FilterMode min, FilterMode mag, int anisotropy, OptionalDouble maxLod) {
+        if (anisotropy < 1 || anisotropy > getMaxSupportedAnisotropy()) {
+            throw new IllegalArgumentException("maxAnisotropy must be between 1 and " + getMaxSupportedAnisotropy() + ", but was " + anisotropy);
+        }
+        return new VulkanSampler(this, u, v, min, mag, anisotropy, maxLod);
+    }
+
+    @Override
+    public GpuTexture createTexture(@Nullable Supplier<String> label, int usage, TextureFormat format, int width, int height, int layers, int mips) {
+        return createTexture(label == null ? null : label.get(), usage, format, width, height, layers, mips);
+    }
+
+    @Override
+    public GpuTexture createTexture(@Nullable String label, int usage, TextureFormat format, int width, int height, int layers, int mips) {
+        if (mips < 1) throw new IllegalArgumentException("mipLevels must be at least 1");
+        if (layers < 1) throw new IllegalArgumentException("depthOrLayers must be at least 1");
+        boolean cube = (usage & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0;
+        if (cube && (width != height || layers != 6)) {
+            throw new IllegalArgumentException("Cubemap textures must be square with 6 layers, but was " + width + "x" + height + "x" + layers);
+        }
+        if (!cube && layers > 1) throw new UnsupportedOperationException("Array or 3D textures are not yet supported");
+        try {
+            VulkanTexture texture = new VulkanTexture(this, usage, label == null ? "Unnamed" : label, format, width, height, layers, mips);
+            encoder.initialize(texture);
+            return texture;
+        } catch (VulkanException e) {
+            throw translate(e, "texture of " + width + "x" + height + " for " + label);
+        }
+    }
+
+    private static RuntimeException translate(VulkanException e, String what) {
+        if (e.result == VK_ERROR_OUT_OF_DEVICE_MEMORY || e.result == VK_ERROR_OUT_OF_HOST_MEMORY) {
+            return new GpuOutOfMemoryException("Could not allocate " + what);
+        }
+        return e;
+    }
+
+    @Override
+    public GpuTextureView createTextureView(GpuTexture texture) {
+        return createTextureView(texture, 0, texture.getMipLevels());
+    }
+
+    @Override
+    public GpuTextureView createTextureView(GpuTexture texture, int baseMip, int mips) {
+        if (texture.isClosed()) throw new IllegalArgumentException("Can't create texture view with closed texture");
+        if (baseMip < 0 || baseMip + mips > texture.getMipLevels()) {
+            throw new IllegalArgumentException(mips + " mip levels starting from " + baseMip + " are out of range for a texture with "
+                    + texture.getMipLevels() + " mip levels");
+        }
+        return new VulkanTextureView(this, (VulkanTexture) texture, baseMip, mips);
+    }
+
+    @Override
+    public GpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, long size) {
+        if (size <= 0) throw new IllegalArgumentException("Buffer size must be greater than zero");
+        VulkanBuffer.Memory memory;
+        if ((usage & GpuBuffer.USAGE_MAP_READ) != 0) memory = VulkanBuffer.Memory.READBACK;
+        else if ((usage & GpuBuffer.USAGE_MAP_WRITE) != 0) memory = VulkanBuffer.Memory.UPLOAD;
+        else memory = VulkanBuffer.Memory.DEVICE_MAPPED_IF_POSSIBLE;
+        try {
+            return new VulkanGpuBuffer(this, usage, size, new VulkanBuffer(context, size, VulkanConst.bufferUsage(usage), memory));
+        } catch (VulkanException e) {
+            throw translate(e, "buffer of " + size + " bytes for " + (label == null ? null : label.get()));
+        }
+    }
+
+    @Override
+    public GpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, ByteBuffer data) {
+        if (!data.hasRemaining()) throw new IllegalArgumentException("Buffer source must not be empty");
+        VulkanGpuBuffer buffer = (VulkanGpuBuffer) createBuffer(label, usage, data.remaining());
+        encoder.write(buffer, 0, data);
+        return buffer;
+    }
+
+    VulkanPipeline pipeline(RenderPipeline pipeline) {
+        VulkanPipeline compiled = pipelines.get(pipeline);
+        return compiled != null ? compiled : compile(pipeline, shaderSource);
+    }
+
+    @Override
+    public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline, @Nullable ShaderSource source) {
+        VulkanPipeline compiled = pipelines.get(pipeline);
+        if (compiled != null) return compiled;
+        compiled = compile(pipeline, source == null ? shaderSource : source);
+        if (compiled.isValid()) {
+            // The usual attachments; other combinations are created when first used.
+            compiled.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT);
+            if (!pipeline.wantsDepthTexture()) compiled.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_UNDEFINED);
+        }
+        return compiled;
+    }
+
+    private VulkanPipeline compile(RenderPipeline pipeline, ShaderSource source) {
+        VulkanPipeline result;
+        try {
+            String vertex = source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, source);
+            String fragment = source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source);
+            ShaderTranslator.Result translated = ShaderTranslator.translate(vertex, fragment, pipeline.getVertexFormat().getElementAttributeNames());
+            long vs = shaders.compile(translated.vertex(), ShaderCompiler.Stage.VERTEX, pipeline.getVertexShader().toString());
+            long fs = shaders.compile(translated.fragment(), ShaderCompiler.Stage.FRAGMENT, pipeline.getFragmentShader().toString());
+            result = new VulkanPipeline(this, pipeline, vs, fs, translated.resources());
+        } catch (VulkanException e) {
+            LOGGER.error("Couldn't compile pipeline {}: {}", pipeline.getLocation(), e.getMessage());
+            result = new VulkanPipeline(this, pipeline);
+        }
+        pipelines.put(pipeline, result);
+        return result;
+    }
+
+    private String source(RenderPipeline pipeline, Identifier id, ShaderType type, ShaderSource source) {
+        String text = source.get(id, type);
+        if (text == null) throw new VulkanException("Couldn't find source for " + type.getName() + " shader " + id);
+        return shaders.preprocess(GlslPreprocessor.injectDefines(text, pipeline.getShaderDefines()),
+                type == ShaderType.VERTEX ? ShaderCompiler.Stage.VERTEX : ShaderCompiler.Stage.FRAGMENT, id.toString());
+    }
+
+    @Override
+    public void clearPipelineCache() {
+        List<VulkanPipeline> old = List.copyOf(pipelines.values());
+        pipelines.clear();
+        encoder.invalidateState();
+        commands.defer(() -> old.forEach(VulkanPipeline::destroy));
+    }
+
+    @Override public String getImplementationInformation() { return context.deviceName + " Vulkan " + context.apiVersion + ", driver " + context.driverVersion; }
+    @Override public List<String> getLastDebugMessages() { return context.lastDebugMessages(); }
+    @Override public boolean isDebuggingEnabled() { return context.debug; }
+    @Override public String getVendor() { return context.vendorName; }
+    @Override public String getBackendName() { return "Vulkan"; }
+    @Override public String getVersion() { return context.apiVersion + " (driver " + context.driverVersion + ")"; }
+    @Override public String getRenderer() { return context.deviceName; }
+    @Override public int getMaxTextureSize() { return context.maxTextureSize; }
+    @Override public int getUniformOffsetAlignment() { return Math.max(16, context.uniformAlignment); }
+    @Override public List<String> getEnabledExtensions() { return List.of("VK_KHR_swapchain", "VK_KHR_push_descriptor"); }
+    @Override public int getMaxSupportedAnisotropy() { return Math.max(1, (int) context.maxAnisotropy); }
+
+    @Override
+    public void close() {
+        encoder.endRendering();
+        clearPipelineCache();
+        missingSampler.close();
+        missingTexture.close();
+        missingTexture.texture.close();
+        encoder.close();
+        swapchain.close();
+        commands.close();
+        pipelineCache.close();
+        shaders.close();
+        context.close();
+        instance = null;
+    }
+}
