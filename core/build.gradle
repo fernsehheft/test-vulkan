@@ -15,6 +15,8 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-vma:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-shaderc:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-stb:$lwjgl"
+    compileOnly 'org.joml:joml:1.10.5'
     compileOnly 'org.slf4j:slf4j-api:2.0.1'
 
     // The tests run with the LWJGL version of either game.
@@ -23,6 +25,10 @@ dependencies {
     ['lwjgl', 'lwjgl-opengl'].each { lib ->
         ['natives-windows', 'natives-linux'].each { os -> testRuntimeOnly "org.lwjgl:$lib:$tested:$os" }
     }
+    testImplementation 'org.joml:joml:1.10.5'
+    testImplementation "org.lwjgl:lwjgl-shaderc:$tested"
+    testImplementation "org.lwjgl:lwjgl-vulkan:$tested"
+    ['natives-windows', 'natives-linux'].each { os -> testRuntimeOnly "org.lwjgl:lwjgl-shaderc:$tested:$os" }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
     testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.1'
@@ -30,4 +36,7 @@ dependencies {
 
 tasks.withType(JavaCompile).configureEach { options.release = 17 }
 
-test { useJUnitPlatform() }
+test {
+    useJUnitPlatform()
+    systemProperty 'pyroclast.testpacks', findProperty('testpacks') ?: ''
+}

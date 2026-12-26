@@ -1,0 +1,7 @@
+option.SHADOWS=Shadows
+option.SHADOWS.comment=Draws a shadow map.
+option.WAVING=Waving plants
+option.SHADOW_STRENGTH=Shadow strength
+screen.LIGHTING=Lighting
+profile.LOW=Low
+profile.HIGH=High

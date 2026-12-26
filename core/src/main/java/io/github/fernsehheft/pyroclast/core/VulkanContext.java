@@ -40,6 +40,7 @@ public final class VulkanContext implements AutoCloseable {
     public final String apiVersion;
     public final int maxTextureSize;
     public final int uniformAlignment;
+    public final int maxColorAttachments;
     public final int storageAlignment;
     public final int texelBufferAlignment;
     public final long maxTexelBufferElements;
@@ -50,6 +51,9 @@ public final class VulkanContext implements AutoCloseable {
     public boolean multiDrawIndirect;
     /** True when vertex shader outputs can be written to buffers. */
     public boolean transformFeedback;
+    /** True when the color attachments of a draw may be blended in different ways. */
+    public boolean independentBlend;
+    public boolean geometryShader;
 
     private final long debugMessenger;
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
@@ -85,6 +89,7 @@ public final class VulkanContext implements AutoCloseable {
                     + "." + VK_API_VERSION_PATCH(props.apiVersion());
             this.maxTextureSize = props.limits().maxImageDimension2D();
             this.uniformAlignment = (int) props.limits().minUniformBufferOffsetAlignment();
+            this.maxColorAttachments = props.limits().maxColorAttachments();
             this.storageAlignment = (int) props.limits().minStorageBufferOffsetAlignment();
             this.texelBufferAlignment = (int) props.limits().minTexelBufferOffsetAlignment();
             this.maxTexelBufferElements = Integer.toUnsignedLong(props.limits().maxTexelBufferElements());
@@ -280,8 +285,19 @@ public final class VulkanContext implements AutoCloseable {
                 .wideLines(available.wideLines())
                 .largePoints(available.largePoints())
                 .multiDrawIndirect(available.multiDrawIndirect())
+                // For shader packs.
+                .independentBlend(available.independentBlend())
+                .geometryShader(available.geometryShader())
+                .fragmentStoresAndAtomics(available.fragmentStoresAndAtomics())
+                .vertexPipelineStoresAndAtomics(available.vertexPipelineStoresAndAtomics())
+                .shaderImageGatherExtended(available.shaderImageGatherExtended())
+                .shaderStorageImageExtendedFormats(available.shaderStorageImageExtendedFormats())
+                .shaderStorageImageReadWithoutFormat(available.shaderStorageImageReadWithoutFormat())
+                .shaderStorageImageWriteWithoutFormat(available.shaderStorageImageWriteWithoutFormat())
                 .drawIndirectFirstInstance(available.drawIndirectFirstInstance());
 
+        independentBlend = available.independentBlend();
+        geometryShader = available.geometryShader();
         multiDrawIndirect = available.multiDrawIndirect() && available.drawIndirectFirstInstance();
 
         Set<String> present = deviceExtensions(physicalDevice, stack);

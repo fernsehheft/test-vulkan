@@ -10,12 +10,13 @@ import org.lwjgl.util.vma.Vma;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
-/** A 2D or cube image with its memory. All mip levels and layers share one tracked layout. */
+/** A 2D, 3D or cube image with its memory. All mip levels and layers share one tracked layout. */
 public final class VulkanImage {
     public final long handle;
     public final int format;
     public final int width;
     public final int height;
+    public final int depth;
     public final int layers;
     public final int mipLevels;
     public final int aspect;
@@ -34,10 +35,16 @@ public final class VulkanImage {
     }
 
     public VulkanImage(VulkanContext ctx, int format, int width, int height, int layers, int mipLevels, int usage, boolean cube) {
+        this(ctx, format, width, height, 1, layers, mipLevels, usage, cube);
+    }
+
+    /** @param depth more than 1 for a 3D image */
+    public VulkanImage(VulkanContext ctx, int format, int width, int height, int depth, int layers, int mipLevels, int usage, boolean cube) {
         this.ctx = ctx;
         this.format = format;
         this.width = width;
         this.height = height;
+        this.depth = depth;
         this.layers = layers;
         this.mipLevels = mipLevels;
         this.cube = cube;
@@ -49,7 +56,7 @@ public final class VulkanImage {
         try (MemoryStack stack = stackPush()) {
             VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default()
                     .flags(cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0)
-                    .imageType(VK_IMAGE_TYPE_2D)
+                    .imageType(depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D)
                     .format(format)
                     .mipLevels(mipLevels)
                     .arrayLayers(layers)
@@ -58,7 +65,7 @@ public final class VulkanImage {
                     .usage(usage)
                     .sharingMode(VK_SHARING_MODE_EXCLUSIVE)
                     .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            info.extent().set(width, height, 1);
+            info.extent().set(width, height, depth);
             VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
             LongBuffer image = stack.mallocLong(1);
             PointerBuffer memory = stack.mallocPointer(1);
@@ -109,10 +116,16 @@ public final class VulkanImage {
             | VK_ACCESS_2_SHADER_WRITE_BIT;
 
     public long createView(int viewType, int baseMip, int mipCount) {
+        return createView(viewType, baseMip, mipCount, false);
+    }
+
+    /** @param opaque whether shaders should read 1 as the alpha of every pixel */
+    public long createView(int viewType, int baseMip, int mipCount, boolean opaque) {
         try (MemoryStack stack = stackPush()) {
             VkImageViewCreateInfo info = VkImageViewCreateInfo.calloc(stack).sType$Default()
                     .image(handle).viewType(viewType).format(format);
             info.subresourceRange().set(aspect, baseMip, mipCount, 0, viewType == VK_IMAGE_VIEW_TYPE_CUBE ? 6 : 1);
+            if (opaque) info.components().a(VK_COMPONENT_SWIZZLE_ONE);
             LongBuffer view = stack.mallocLong(1);
             VulkanException.check(vkCreateImageView(ctx.device, info, null, view), "vkCreateImageView");
             return view.get(0);

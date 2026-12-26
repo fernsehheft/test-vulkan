@@ -30,6 +30,7 @@ public final class ShaderCompiler implements AutoCloseable {
     public enum Stage {
         VERTEX(shaderc_glsl_vertex_shader),
         FRAGMENT(shaderc_glsl_fragment_shader),
+        GEOMETRY(shaderc_glsl_geometry_shader),
         COMPUTE(shaderc_glsl_compute_shader);
 
         final int kind;
