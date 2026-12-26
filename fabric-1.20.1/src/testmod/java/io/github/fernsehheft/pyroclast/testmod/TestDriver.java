@@ -127,7 +127,8 @@ public final class TestDriver {
 			OpenGlMod.active = true;
 			return true;
 		});
-		wait(5);
+		// A software renderer needs several ticks for a frame.
+		STEPS.add((mc, t) -> OpenGlMod.frames >= 3);
 		shot("opengl-mod");
 		STEPS.add((mc, t) -> {
 			OpenGlMod.active = false;

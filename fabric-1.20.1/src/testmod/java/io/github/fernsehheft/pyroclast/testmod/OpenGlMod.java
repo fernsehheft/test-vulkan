@@ -61,6 +61,8 @@ public final class OpenGlMod {
 		""";
 
 	static boolean active;
+	/** How many frames this has drawn in. */
+	static int frames;
 	private static boolean checked;
 	private static int program;
 	private static int vertexArray;
@@ -82,6 +84,7 @@ public final class OpenGlMod {
 	/** After everything else in the frame. */
 	public static void afterFrame(Minecraft mc) {
 		if (!active) return;
+		frames++;
 		int oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
 		int oldArray = glGetInteger(GL_VERTEX_ARRAY_BINDING);
 		int oldTexture = glGetInteger(GL_ACTIVE_TEXTURE);

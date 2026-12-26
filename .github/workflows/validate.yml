@@ -76,6 +76,8 @@ jobs:
         run: |
           grep -aE "Pyroclast|testmod|Exception|Caused by|exit code|VUID-|SYNC-HAZARD" run.log | cut -c1-900 | head -120
           test -f out/windowed-again.png
+          grep -a "OpenGL mod: unsupported calls returned" run.log > /dev/null
+          ! grep -a "OpenGL mod: .* is wrong" run.log > /dev/null
           ! grep -aE "VUID-|SYNC-HAZARD|UNASSIGNED-" run.log > /dev/null
       - uses: actions/upload-artifact@v4
         if: always()
