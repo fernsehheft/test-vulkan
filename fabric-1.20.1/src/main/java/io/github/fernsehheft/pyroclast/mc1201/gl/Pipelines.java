@@ -132,12 +132,13 @@ final class Pipelines {
 			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(program.vertexModule).pName(stack.UTF8("main"));
 			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(program.fragmentModule).pName(stack.UTF8("main"));
 
-			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(3, stack);
-			bindings.get(0).set(VERTEX_BINDING, layout.stride, VK_VERTEX_INPUT_RATE_VERTEX);
-			bindings.get(1).set(INSTANCE_BINDING, INSTANCE_STRIDE, VK_VERTEX_INPUT_RATE_INSTANCE);
-			bindings.get(2).set(DEFAULTS_BINDING, 0, VK_VERTEX_INPUT_RATE_VERTEX);
-
+			// Every described binding must have a buffer when drawing, so leave out the unused one.
 			boolean instanced = program.instanceLocation >= 0;
+			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(instanced ? 3 : 2, stack);
+			bindings.get(0).set(VERTEX_BINDING, layout.stride, VK_VERTEX_INPUT_RATE_VERTEX);
+			bindings.get(1).set(DEFAULTS_BINDING, 0, VK_VERTEX_INPUT_RATE_VERTEX);
+			if (instanced) bindings.get(2).set(INSTANCE_BINDING, INSTANCE_STRIDE, VK_VERTEX_INPUT_RATE_INSTANCE);
+
 			VkVertexInputAttributeDescription.Buffer attributes =
 				VkVertexInputAttributeDescription.calloc(program.attributes.size() + (instanced ? 1 : 0), stack);
 			for (GlslTranslator.Attribute a : program.attributes) {

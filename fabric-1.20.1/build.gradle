@@ -41,7 +41,7 @@ sourceSets {
 loom {
     accessWidenerPath = file('src/main/resources/pyroclast.accesswidener')
     mods {
-        pyroclast { sourceSet sourceSets.main }
+        pyroclast { sourceSet sourceSets.main; sourceSet project(':core').sourceSets.main }
         pyroclast_testmod { sourceSet sourceSets.testmod }
     }
     runs {
