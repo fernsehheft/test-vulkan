@@ -12,6 +12,13 @@ shader compilation (shaderc). Rules for this module:
 
 The compiled core is merged into each mod jar.
 
+### OpenGL calls
+
+`core/gl` implements OpenGL functions on Vulkan (`GlApi`). `GlFunctionTable`
+puts them where LWJGL normally keeps the addresses of the driver's functions, so
+every OpenGL call of any mod arrives there, no matter how it is made. Functions
+without an implementation, and ones that fail, return 0 and are logged once.
+
 ## Minecraft 1.21.11
 
 This version renders through an internal GPU abstraction (`GpuDevice`,
@@ -27,6 +34,9 @@ it in `backend/` and creates the window without an OpenGL context.
   share a few large buffers (`BufferArena`), and the sections in one buffer are
   drawn by a single indirect call. The shader reads the position and visibility
   of each section from an array.
+- `OpenGlBridge` lets OpenGL calls of other mods record into the same command
+  buffer. The device, texture and buffer classes extend the game's OpenGL ones,
+  because mods cast to those.
 - Images keep OpenGL's bottom-up row order; only presenting flips them.
 
 `src/harness` is a second mod, only for development, that visits fixed scenes,
