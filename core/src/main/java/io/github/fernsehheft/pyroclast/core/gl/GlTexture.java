@@ -477,7 +477,10 @@ public final class GlTexture {
 			copy.imageSubresource().set(aspect(), level, 0, 1);
 			copy.imageOffset().set(left, bottom, 0);
 			copy.imageExtent().set(copyWidth, copyHeight, 1);
+			// The memory may have belonged to an earlier readback.
+			GlBuffer.barrier(Gpu.mainCmd());
 			vkCmdCopyImageToBuffer(Gpu.mainCmd(), image.handle, image.layout(), readback.handle, copy);
+			GlBuffer.barrier(Gpu.mainCmd());
 			Gpu.submitAndWait();
 			readback.invalidate(0, size);
 			boolean plain = to.isPlainBytes() && PixelFormats.isBytes(format) && storage.stored().length == 4 && storage.components() != 3;
