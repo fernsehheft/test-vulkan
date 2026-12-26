@@ -166,6 +166,15 @@ final class Draws {
 		bindPipeline(cmd, program, layout, Pipelines.topologyClass(newTopology), 0, 0, VK_FORMAT_UNDEFINED);
 		if (topology != newTopology) vkCmdSetPrimitiveTopology(cmd, topology = newTopology);
 		setDynamicState(cmd, false, true);
+		if (viewport[2] <= 0 || scissor[2] <= 0) {
+			// Nothing is rasterized, but Vulkan wants both to be set.
+			viewport[2] = scissor[2] = 0;
+			viewportInfo.get(0).set(0, 0, 1, 1, 0, 1);
+			vkCmdSetViewport(cmd, 0, viewportInfo);
+			scissorInfo.get(0).offset().set(0, 0);
+			scissorInfo.get(0).extent().set(1, 1);
+			vkCmdSetScissor(cmd, 0, scissorInfo);
+		}
 		pushDescriptors(cmd, program, null);
 		return true;
 	}

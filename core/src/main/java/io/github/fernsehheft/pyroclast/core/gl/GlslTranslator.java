@@ -412,7 +412,7 @@ public final class GlslTranslator {
 		Matcher main = MAIN.matcher(stage.body);
 		if (!main.find()) throw new TranslationException("Vertex shader has no main function");
 		return out.append(main.replaceFirst("void pyro_main()"))
-			.append("\nvoid main() {\n\tpyro_main();\n\tgl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n").toString();
+			.append("\nvoid main() {\n\tgl_PointSize = 1.0;\n\tpyro_main();\n\tgl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n").toString();
 	}
 
 	static int align(int value, int alignment) {
