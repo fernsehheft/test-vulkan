@@ -55,6 +55,8 @@ final class VulkanCommandEncoder implements CommandEncoder {
     // The targets of the game's open pass, to continue it after OpenGL calls of a mod.
     private @Nullable VulkanTexture passColor;
     private int passColorMip;
+    /** The open pass belongs to a shader pack, which begins its own rendering. */
+    private boolean packPass;
     private @Nullable VulkanTexture passDepth;
     private int passDepthMip;
     /** Whether OpenGL calls of a mod recorded the latest commands. */
@@ -105,12 +107,14 @@ final class VulkanCommandEncoder implements CommandEncoder {
         if (device.packs != null && device.packs.captures(color, depth)) {
             leaveScope();
             inPass = true;
+            packPass = true;
             return new VulkanRenderPass(device, this, color.getWidth(0), color.getHeight(0), device.packs);
         }
         beginRendering((VulkanTexture) color.texture(), color.baseMipLevel(), clearColor,
                 depth == null ? null : (VulkanTexture) depth.texture(), depth == null ? 0 : depth.baseMipLevel(),
                 depth == null ? OptionalDouble.empty() : clearDepth);
         inPass = true;
+        packPass = false;
         passColor = colorTarget;
         passColorMip = colorMip;
         passDepth = depthTarget;
@@ -152,7 +156,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
         for (VulkanTexture texture : OpenGlBridge.suspend()) markWritten(texture);
         invalidateState();
         interruptions++;
-        if (inPass) beginRendering(passColor, passColorMip, OptionalInt.empty(), passDepth, passDepthMip, OptionalDouble.empty());
+        if (inPass && !packPass) beginRendering(passColor, passColorMip, OptionalInt.empty(), passDepth, passDepthMip, OptionalDouble.empty());
     }
 
     private void beginRendering(@Nullable VulkanTexture color, int newColorMip, OptionalInt clearColor,
@@ -224,6 +228,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
 
     /** Makes everything ready for a shader pack to draw or to read. Its own rendering goes on if nothing is waiting. */
     void leaveScope() {
+        resume();
         if (!rendering && unsettled.isEmpty() && !bufferWritesPending) return;
         endRendering();
         settle(null, null);

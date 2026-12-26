@@ -259,6 +259,7 @@ public final class PackSession {
         binder.pass = pass;
         binder.info = info;
         binder.vertices = vertices;
+        device.encoder.resume();
         world.renderer.use(draw.program, draw.state, binder);
         ids[0] = -1;
         ids[1] = -1;
