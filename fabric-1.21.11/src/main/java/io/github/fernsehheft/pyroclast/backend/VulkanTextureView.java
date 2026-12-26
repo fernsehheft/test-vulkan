@@ -2,9 +2,12 @@ package io.github.fernsehheft.pyroclast.backend;
 
 import static org.lwjgl.vulkan.VK10.*;
 
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.opengl.DirectStateAccess;
+import com.mojang.blaze3d.opengl.GlTextureView;
+import com.mojang.blaze3d.textures.GpuTexture;
+import org.jspecify.annotations.Nullable;
 
-final class VulkanTextureView extends GpuTextureView {
+final class VulkanTextureView extends GlTextureView {
     final VulkanTexture texture;
     final long handle;
     private final VulkanDevice device;
@@ -16,7 +19,6 @@ final class VulkanTextureView extends GpuTextureView {
         this.texture = texture;
         this.handle = texture.image.createView(texture.isCube() ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D,
                 Math.min(baseMip, texture.image.mipLevels - 1), Math.max(1, Math.min(mips, texture.image.mipLevels - baseMip)));
-        texture.addView();
     }
 
     @Override
@@ -24,7 +26,12 @@ final class VulkanTextureView extends GpuTextureView {
         if (closed) return;
         closed = true;
         device.commands.defer(() -> vkDestroyImageView(device.context.device, handle, null));
-        texture.removeView();
+        texture.removeViews();
+    }
+
+    @Override
+    public int getFbo(DirectStateAccess access, @Nullable GpuTexture depth) {
+        return texture.framebuffer(depth, baseMipLevel());
     }
 
     @Override

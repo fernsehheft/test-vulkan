@@ -27,8 +27,9 @@ final class VulkanRenderPass implements RenderPass {
 
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
-    private final VkCommandBuffer cmd;
-    private final long serial;
+    private VkCommandBuffer cmd;
+    private long serial;
+    private int interruptions;
     private final int width;
     private final int height;
     private final Map<String, GpuBufferSlice> uniforms = new HashMap<>();
@@ -48,6 +49,7 @@ final class VulkanRenderPass implements RenderPass {
         this.encoder = encoder;
         this.cmd = device.commands.cmd();
         this.serial = device.commands.currentSerial();
+        this.interruptions = encoder.interruptions;
         this.width = width;
         this.height = height;
     }
@@ -198,6 +200,14 @@ final class VulkanRenderPass implements RenderPass {
     private boolean prepare() {
         if (pipeline == null) throw new IllegalStateException("Can't draw without a render pipeline");
         if (!pipeline.isValid()) return false;
+        encoder.resume();
+        if (interruptions != encoder.interruptions) {
+            // A mod called OpenGL during this pass, and may even have made it continue in another command buffer.
+            interruptions = encoder.interruptions;
+            cmd = device.commands.cmd();
+            serial = device.commands.currentSerial();
+            resourcesDirty = true;
+        }
         long handle = pipeline.variant(encoder.colorFormat(), encoder.depthFormat());
         if (encoder.boundPipeline != handle) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, handle);

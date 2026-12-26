@@ -4,13 +4,14 @@ import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.blaze3d.GpuOutOfMemoryException;
 import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+import com.mojang.blaze3d.opengl.GlDevice;
+import com.mojang.blaze3d.opengl.GlProgram;
+import com.mojang.blaze3d.opengl.GlRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.preprocessor.GlslPreprocessor;
 import com.mojang.blaze3d.shaders.ShaderSource;
 import com.mojang.blaze3d.shaders.ShaderType;
 import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
@@ -19,7 +20,6 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.*;
 import java.nio.ByteBuffer;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
@@ -36,8 +35,13 @@ import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** The Vulkan implementation of the game's GPU interface. */
-public final class VulkanDevice implements GpuDevice {
+/**
+ * The Vulkan implementation of the game's GPU interface.
+ *
+ * <p>It extends the OpenGL device, as textures and buffers do, only because other mods cast to these classes to call
+ * OpenGL themselves. Nothing of the OpenGL device is used for the game's own rendering.
+ */
+public final class VulkanDevice extends GlDevice {
     private record ShaderKey(Identifier id, ShaderType type, ShaderDefines defines) {}
 
     static final Logger LOGGER = LoggerFactory.getLogger("Pyroclast");
@@ -71,15 +75,21 @@ public final class VulkanDevice implements GpuDevice {
     private final long[] frameSerials = new long[FRAMES_IN_FLIGHT];
     private int frameIndex;
 
-    public VulkanDevice(long window, ShaderSource shaderSource) {
+    public static VulkanDevice create(long window, ShaderSource shaderSource) {
+        VulkanEngine engine = VulkanEngine.create(window);
+        OpenGlBridge.install(engine);
+        return new VulkanDevice(window, shaderSource, engine);
+    }
+
+    private VulkanDevice(long window, ShaderSource shaderSource, VulkanEngine engine) {
+        super(window, 0, false, shaderSource, false);
         this.shaderSource = shaderSource;
-        this.context = new VulkanContext(window, Boolean.getBoolean("pyroclast.validation"));
-        this.commands = new Commands(context);
+        this.context = engine.context();
+        this.commands = engine.commands();
         this.swapchain = new Swapchain(context, commands);
         this.swapchain.setVsync(vsync);
-        Path cache = FabricLoader.getInstance().getGameDir().resolve(".cache").resolve("pyroclast");
-        this.shaders = new ShaderCompiler(context, cache.resolve("shaders"));
-        this.pipelineCache = new PipelineCache(context, cache.resolve("pipelines.bin"));
+        this.shaders = engine.shaders();
+        this.pipelineCache = engine.pipelineCache();
         this.vertexArena = new BufferArena(context, VulkanConst.bufferUsage(GpuBuffer.USAGE_VERTEX), ARENA_BLOCK_SIZE);
         this.indexArena = new BufferArena(context, VulkanConst.bufferUsage(GpuBuffer.USAGE_INDEX), ARENA_BLOCK_SIZE / 4);
         this.encoder = new VulkanCommandEncoder(this);
@@ -88,6 +98,7 @@ public final class VulkanDevice implements GpuDevice {
         VulkanTexture missing = (VulkanTexture) createTexture("Missing", GpuTexture.USAGE_TEXTURE_BINDING, TextureFormat.RGBA8, 1, 1, 1, 1);
         this.missingTexture = new VulkanTextureView(this, missing, 0, 1);
         this.missingSampler = new VulkanSampler(this, AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.NEAREST, 1, OptionalDouble.empty());
+        OpenGlBridge.connect(encoder);
         instance = this;
     }
 
@@ -107,6 +118,7 @@ public final class VulkanDevice implements GpuDevice {
     }
 
     private void finishFrame() {
+        encoder.resume();
         encoder.endRendering();
         long serial = swapchain.submitAndPresent();
         encoder.onSubmitted();
@@ -223,7 +235,12 @@ public final class VulkanDevice implements GpuDevice {
     }
 
     @Override
-    public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline, @Nullable ShaderSource source) {
+    public GlRenderPipeline precompilePipeline(RenderPipeline pipeline, @Nullable ShaderSource source) {
+        // The superclass wants this type, but callers only look at whether the pipeline is valid.
+        return new GlRenderPipeline(pipeline, precompile(pipeline, source).isValid() ? null : GlProgram.INVALID_PROGRAM);
+    }
+
+    private VulkanPipeline precompile(RenderPipeline pipeline, @Nullable ShaderSource source) {
         VulkanPipeline compiled = pipelines.get(pipeline);
         if (compiled != null) return compiled;
         compiled = compile(pipeline, source == null ? shaderSource : source);
@@ -304,13 +321,14 @@ public final class VulkanDevice implements GpuDevice {
         commands.defer(() -> old.forEach(VulkanPipeline::destroy));
     }
 
+    // The constructor of the superclass already asks for the names.
     @Override public String getImplementationInformation() { return context.deviceName + " Vulkan " + context.apiVersion + ", driver " + context.driverVersion; }
     @Override public List<String> getLastDebugMessages() { return context.lastDebugMessages(); }
     @Override public boolean isDebuggingEnabled() { return context.debug; }
-    @Override public String getVendor() { return context.vendorName; }
+    @Override public String getVendor() { return context == null ? "" : context.vendorName; }
     @Override public String getBackendName() { return "Vulkan"; }
     @Override public String getVersion() { return context.apiVersion + " (driver " + context.driverVersion + ")"; }
-    @Override public String getRenderer() { return context.deviceName; }
+    @Override public String getRenderer() { return context == null ? "" : context.deviceName; }
     @Override public int getMaxTextureSize() { return context.maxTextureSize; }
     @Override public int getUniformOffsetAlignment() { return Math.max(16, context.uniformAlignment); }
     @Override public List<String> getEnabledExtensions() { return List.of("VK_KHR_swapchain", "VK_KHR_push_descriptor"); }

@@ -4,7 +4,7 @@ import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.system.MemoryUtil.NULL;
 import static org.lwjgl.vulkan.VK10.*;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.opengl.GlBuffer;
 import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.BufferArena;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
@@ -14,7 +14,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferViewCreateInfo;
 
 /** A game buffer: its own VkBuffer, a slice of a shared one, or a slice of per-frame memory. */
-final class VulkanGpuBuffer extends GpuBuffer {
+final class VulkanGpuBuffer extends GlBuffer {
     final VulkanBuffer memory;
     /** Offset of this buffer inside {@link #memory}. */
     final long base;
@@ -22,7 +22,6 @@ final class VulkanGpuBuffer extends GpuBuffer {
     private final boolean owned;
     private final BufferArena arena;
     private final BufferArena.Slice slice;
-    private boolean closed;
     private long texelView = NULL;
     /** Serial of the last submission that uses this buffer in the main command buffer. */
     long usedSerial;
@@ -34,7 +33,7 @@ final class VulkanGpuBuffer extends GpuBuffer {
     }
 
     VulkanGpuBuffer(VulkanDevice device, int usage, long size, VulkanBuffer memory, long base, boolean owned) {
-        super(usage, size);
+        super(null, null, usage, size, 0, null);
         this.device = device;
         this.memory = memory;
         this.base = base;
@@ -44,7 +43,7 @@ final class VulkanGpuBuffer extends GpuBuffer {
     }
 
     VulkanGpuBuffer(VulkanDevice device, int usage, long size, BufferArena arena, BufferArena.Slice slice) {
-        super(usage, size);
+        super(null, null, usage, size, 0, null);
         this.device = device;
         this.memory = slice.block().buffer;
         this.base = slice.offset();

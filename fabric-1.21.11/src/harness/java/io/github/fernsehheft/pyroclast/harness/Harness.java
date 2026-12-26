@@ -39,7 +39,7 @@ public final class Harness {
     private static final String WORLD = "harness";
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "dimensions", "fullscreen", "soak" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "dimensions", "opengl", "fullscreen", "soak" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -117,6 +117,16 @@ public final class Harness {
         }
         if (MODE.contains("extras")) extras(mc);
         if (MODE.contains("dimensions")) dimensions(mc);
+        if (MODE.contains("opengl")) {
+            commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 0 0");
+            settle(mc);
+            run(() -> OpenGlMod.active = true);
+            pause(20);
+            shot(mc, "opengl_mod");
+            run(() -> OpenGlMod.active = false);
+            pause(5);
+            shot(mc, "opengl_mod_off");
+        }
         if (MODE.contains("fullscreen")) {
             run(() -> mc.getWindow().toggleFullScreen());
             settle(mc);

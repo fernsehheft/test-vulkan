@@ -23,7 +23,7 @@ abstract class RenderSystemMixin {
     /** Creates the Vulkan device instead of the OpenGL one. */
     @Inject(method = "initRenderer", at = @At("HEAD"), cancellable = true)
     private static void pyroclast$initVulkan(long window, int debugVerbosity, boolean synchronous, ShaderSource shaders, boolean labels, CallbackInfo ci) {
-        DEVICE = new VulkanDevice(window, shaders);
+        DEVICE = VulkanDevice.create(window, shaders);
         apiDescription = DEVICE.getImplementationInformation();
         dynamicUniforms = new DynamicUniforms();
         samplerCache.initialize();

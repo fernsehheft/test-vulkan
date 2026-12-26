@@ -52,6 +52,16 @@ final class VulkanCommandEncoder implements CommandEncoder {
     private @Nullable VulkanTexture depthTarget;
     private int depthMip;
 
+    // The targets of the game's open pass, to continue it after OpenGL calls of a mod.
+    private @Nullable VulkanTexture passColor;
+    private int passColorMip;
+    private @Nullable VulkanTexture passDepth;
+    private int passDepthMip;
+    /** Whether OpenGL calls of a mod recorded the latest commands. */
+    private boolean openGlActive;
+    /** Changes whenever everything bound in the command buffer was lost during a pass. */
+    int interruptions;
+
     /** Textures that were written and must become shader-readable before the next scope. */
     private final List<VulkanTexture> unsettled = new ArrayList<>();
     private boolean bufferWritesPending;
@@ -96,6 +106,10 @@ final class VulkanCommandEncoder implements CommandEncoder {
                 depth == null ? null : (VulkanTexture) depth.texture(), depth == null ? 0 : depth.baseMipLevel(),
                 depth == null ? OptionalDouble.empty() : clearDepth);
         inPass = true;
+        passColor = colorTarget;
+        passColorMip = colorMip;
+        passDepth = depthTarget;
+        passDepthMip = depthMip;
         return new VulkanRenderPass(device, this, color.getWidth(0), color.getHeight(0));
     }
 
@@ -111,10 +125,29 @@ final class VulkanCommandEncoder implements CommandEncoder {
 
     private void requireOutsidePass() {
         if (inPass) throw new IllegalStateException("Close the existing render pass before performing additional commands");
+        resume();
     }
 
     void finishPass() {
         inPass = false;
+    }
+
+    /** Called before OpenGL calls of a mod record their first command. */
+    void yieldToOpenGl() {
+        endRendering();
+        settle(null, null);
+        flushBufferWrites();
+        openGlActive = true;
+    }
+
+    /** Called before the game records. Continues after OpenGL calls of a mod, inside a pass if one is open. */
+    void resume() {
+        if (!openGlActive) return;
+        openGlActive = false;
+        for (VulkanTexture texture : OpenGlBridge.suspend()) markWritten(texture);
+        invalidateState();
+        interruptions++;
+        if (inPass) beginRendering(passColor, passColorMip, OptionalInt.empty(), passDepth, passDepthMip, OptionalDouble.empty());
     }
 
     private void beginRendering(@Nullable VulkanTexture color, int newColorMip, OptionalInt clearColor,
@@ -205,6 +238,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
     }
 
     long submit() {
+        resume();
         endRendering();
         long serial = commands.submit();
         onSubmitted();
@@ -685,6 +719,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
 
     @Override
     public GpuQuery timerQueryBegin() {
+        resume();
         endRendering();
         TimerQuery query = new TimerQuery(nextTimer * 2);
         nextTimer = (nextTimer + 1) % TIMER_QUERIES;
@@ -695,6 +730,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
 
     @Override
     public void timerQueryEnd(GpuQuery query) {
+        resume();
         TimerQuery timer = (TimerQuery) query;
         endRendering();
         vkCmdWriteTimestamp2(commands.cmd(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, timerPool, timer.first + 1);
