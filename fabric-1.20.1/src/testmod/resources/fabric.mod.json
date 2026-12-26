@@ -5,5 +5,5 @@
   "name": "Pyroclast test driver",
   "license": "MIT",
   "environment": "client",
-  "mixins": ["pyroclast_testmod.mixins.json"]
+  "mixins": ["pyroclast_testmod.mixins.json", "pyroclast_testmod.vulkan.mixins.json"]
 }

@@ -34,4 +34,9 @@ abstract class LevelRendererMixin {
 	private void pyroclast$drawLayer(RenderType type, PoseStack pose, double x, double y, double z, Matrix4f projection, CallbackInfo ci) {
 		TerrainRenderer.drawLayer(renderChunksInFrustum, type, x, y, z);
 	}
+
+	@Inject(method = {"applyFrustum", "allChanged", "setLevel"}, at = @At("TAIL"))
+	private void pyroclast$viewChanged(CallbackInfo ci) {
+		TerrainRenderer.invalidate();
+	}
 }

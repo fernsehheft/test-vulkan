@@ -2,7 +2,6 @@ package io.github.fernsehheft.pyroclast.testmod;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.sun.jna.Pointer;
-import com.sun.jna.platform.win32.GDI32Util;
 import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinDef;
 import com.sun.jna.platform.win32.WinUser;
@@ -56,7 +55,11 @@ public final class TestDriver {
 	private static int ticks;
 	private static final StringBuilder results = new StringBuilder();
 
+	/** Where to save the next presented image, or null. */
+	public static Path presented;
+
 	private static boolean measuring;
+	private static boolean turning;
 	private static long[] frames = new long[1 << 16];
 	private static int frameCount;
 	private static long lastFrame;
@@ -85,6 +88,9 @@ public final class TestDriver {
 		terrain();
 		shot("terrain");
 		measure("terrain");
+		turning(true);
+		measure("terrain-turning");
+		turning(false);
 		commands("tp @s 0 200 0 0 90", "time set 18000");
 		terrain();
 		shot("night-from-above");
@@ -181,12 +187,13 @@ public final class TestDriver {
 		return new WinDef.HWND(new Pointer(GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().getWindow())));
 	}
 
-	/** Saves what actually reached the window, unlike {@link #shot}, which reads the game's own render target. */
+	/** Saves the image handed to the window, unlike {@link #shot}, which reads the game's own render target. */
 	private static void windowShot(String name) {
 		STEPS.add((mc, t) -> {
-			javax.imageio.ImageIO.write(GDI32Util.getScreenshot(handle(mc)), "png", OUT.resolve(name + ".png").toFile());
+			presented = OUT.resolve(name + ".png");
 			return true;
 		});
+		wait(5);
 	}
 
 	private static void shot(String name) {
@@ -232,6 +239,14 @@ public final class TestDriver {
 		});
 	}
 
+	/** Turns the camera once around every four seconds, so that the visible sections keep changing. */
+	private static void turning(boolean on) {
+		STEPS.add((mc, t) -> {
+			turning = on;
+			return true;
+		});
+	}
+
 	private static void measure(String name) {
 		if (SECONDS <= 0) return;
 		STEPS.add((mc, t) -> {
@@ -266,6 +281,7 @@ public final class TestDriver {
 
 	public static void tick(Minecraft mc) {
 		if (step > STEPS.size()) return;
+		if (turning) mc.player.turn(30, 0); // 4.5 degrees
 		try {
 			if (step == STEPS.size()) {
 				Files.createDirectories(OUT);

@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.github.fernsehheft.pyroclast.testmod.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["SwapchainMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

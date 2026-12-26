@@ -6,9 +6,12 @@
   "compatibilityLevel": "JAVA_17",
   "client": [
     "BufferUploaderMixin",
+    "ChunkRenderDispatcherMixin",
     "GlCallersMixin",
     "GlDebugMixin",
     "LevelRendererMixin",
+    "RebuildTaskMixin",
+    "RenderChunkMixin",
     "RenderTargetMixin",
     "TimerQueryMixin",
     "WindowMixin"

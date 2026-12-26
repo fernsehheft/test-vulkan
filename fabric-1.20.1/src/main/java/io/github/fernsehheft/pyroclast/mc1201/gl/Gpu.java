@@ -130,6 +130,7 @@ public final class Gpu {
 
 	/** Shows {@code source} in the window and starts the next frame. */
 	static void present(GlTexture source, int width, int height) {
+		FrameTimer.mark(0);
 		if (source != null && source.image != null) {
 			if (source.pendingClear != null) source.pendingClear.flushClear();
 			RenderPasses.end();
@@ -137,9 +138,13 @@ public final class Gpu {
 			swapchain.blit(source.image, width, height, true);
 		}
 		RenderPasses.end();
+		FrameTimer.mark(1);
 		frameSerials[frameIndex] = swapchain.submitAndPresent();
+		FrameTimer.mark(2);
 		frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
 		long oldest = frameSerials[frameIndex];
 		if (oldest != 0) commands.await(oldest, -1L);
+		FrameTimer.end();
+		FrameTimer.begin();
 	}
 }
