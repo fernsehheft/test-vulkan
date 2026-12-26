@@ -15,7 +15,6 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-vma:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-shaderc:$lwjgl"
-    compileOnly "org.lwjgl:lwjgl-opengl:$lwjgl"
     compileOnly 'org.slf4j:slf4j-api:2.0.1'
 
     // The tests run with the LWJGL version of either game.
