@@ -18,6 +18,7 @@ import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.DataPackConfig;
@@ -38,11 +39,14 @@ import org.slf4j.LoggerFactory;
  *
  * <p>System properties: {@code testmod.out} is the output directory and
  * {@code testmod.seconds} the length of each measurement, 0 to skip it.
+ * With {@code testmod.commands}, a file with one command per line, the script is a short one for large modpacks:
+ * a flat world, the scene made by the commands, and none of the scenes that need much new terrain.
  */
 public final class TestDriver {
 	private static final Logger LOGGER = LoggerFactory.getLogger("testmod");
 	private static final Path OUT = Path.of(System.getProperty("testmod.out", "test-output"));
 	private static final double SECONDS = Double.parseDouble(System.getProperty("testmod.seconds", "5"));
+	private static final String COMMANDS = System.getProperty("testmod.commands");
 	private static final int LOADING_TIMEOUT = 20 * 90;
 
 	private interface Step {
@@ -81,20 +85,12 @@ public final class TestDriver {
 			mc.createWorldOpenFlows().createFreshLevel("test-" + System.currentTimeMillis(),
 				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
 					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
-				new WorldOptions(20240607L, true, false), WorldPresets::createNormalWorldDimensions);
+				new WorldOptions(20240607L, true, false), COMMANDS == null ? WorldPresets::createNormalWorldDimensions
+					: registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 			return true;
 		});
 		STEPS.add((mc, t) -> mc.level != null && mc.player != null && mc.screen == null);
-		commands("time set 6000", "gamemode spectator @s", "tp @s 0 140 0 45 25");
-		terrain();
-		shot("terrain");
-		measure("terrain");
-		turning(true);
-		measure("terrain-turning");
-		turning(false);
-		commands("tp @s 0 200 0 0 90", "time set 18000");
-		terrain();
-		shot("night-from-above");
+		if (COMMANDS == null) landscape();
 		commands("time set 6000", "gamemode creative @s", "fill -8 150 -8 8 150 8 minecraft:grass_block",
 			"fill -4 151 6 4 154 6 minecraft:glass", "setblock -3 151 4 minecraft:chest", "setblock -1 151 4 minecraft:campfire",
 			"setblock 1 151 4 minecraft:enchanting_table", "setblock 3 151 4 minecraft:oak_sign{front_text:{messages:['\"Vulkan\"','\"Test\"','\"\"','\"\"']}}",
@@ -108,6 +104,11 @@ public final class TestDriver {
 		terrain();
 		shot("entities");
 		measure("entities");
+		if (COMMANDS == null) vanilla();
+		else mods();
+	}
+
+	private static void vanilla() {
 		STEPS.add((mc, t) -> {
 			mc.options.renderDebug = true;
 			return true;
@@ -153,6 +154,35 @@ public final class TestDriver {
 		shot("creeper-effect");
 		extras();
 		window();
+	}
+
+	private static void landscape() {
+		commands("time set 6000", "gamemode spectator @s", "tp @s 0 140 0 45 25");
+		terrain();
+		shot("terrain");
+		measure("terrain");
+		turning(true);
+		measure("terrain-turning");
+		turning(false);
+		commands("tp @s 0 200 0 0 90", "time set 18000");
+		terrain();
+		shot("night-from-above");
+	}
+
+	/** Blocks, items and creatures of other mods. */
+	private static void mods() {
+		try {
+			commands(Files.readAllLines(Path.of(COMMANDS)).toArray(String[]::new));
+		} catch (IOException e) {
+			throw new IllegalStateException(e);
+		}
+		wait(60);
+		terrain();
+		shot("mods");
+		measure("mods");
+		turning(true);
+		measure("mods-turning");
+		turning(false);
 	}
 
 	/** Things the game draws with shaders of their own, and the other dimensions. */
