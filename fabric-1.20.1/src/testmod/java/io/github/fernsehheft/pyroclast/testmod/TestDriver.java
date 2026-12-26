@@ -1,0 +1,223 @@
+package io.github.fernsehheft.pyroclast.testmod;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.GraphicsStatus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.DataPackConfig;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Plays a fixed script: visits scenes in a world with a fixed seed, saves a
+ * screenshot of each, measures frame times, and quits.
+ *
+ * <p>System properties: {@code testmod.out} is the output directory and
+ * {@code testmod.seconds} the length of each measurement, 0 to skip it.
+ */
+public final class TestDriver {
+	private static final Logger LOGGER = LoggerFactory.getLogger("testmod");
+	private static final Path OUT = Path.of(System.getProperty("testmod.out", "test-output"));
+	private static final double SECONDS = Double.parseDouble(System.getProperty("testmod.seconds", "5"));
+	private static final int LOADING_TIMEOUT = 20 * 90;
+
+	private interface Step {
+		/** Called every tick until it returns true. */
+		boolean run(Minecraft mc, int ticks) throws IOException;
+	}
+
+	private static final List<Step> STEPS = new ArrayList<>();
+	private static int step;
+	private static int ticks;
+	private static final StringBuilder results = new StringBuilder();
+
+	private static boolean measuring;
+	private static long[] frames = new long[1 << 16];
+	private static int frameCount;
+	private static long lastFrame;
+
+	private TestDriver() {}
+
+	static {
+		STEPS.add((mc, t) -> mc.screen instanceof TitleScreen && mc.getOverlay() == null && t > 40);
+		shot("title");
+		STEPS.add((mc, t) -> {
+			mc.options.cloudStatus().set(CloudStatus.OFF);
+			mc.options.graphicsMode().set(GraphicsStatus.FANCY);
+			GameRules rules = new GameRules();
+			rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
+			rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
+			rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+			rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, null);
+			mc.createWorldOpenFlows().createFreshLevel("test-" + System.currentTimeMillis(),
+				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
+					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
+				new WorldOptions(20240607L, true, false), WorldPresets::createNormalWorldDimensions);
+			return true;
+		});
+		STEPS.add((mc, t) -> mc.level != null && mc.player != null && mc.screen == null);
+		commands("time set 6000", "gamemode spectator @s", "tp @s 0 140 0 45 25");
+		terrain();
+		shot("terrain");
+		measure("terrain");
+		commands("tp @s 0 200 0 0 90", "time set 18000");
+		terrain();
+		shot("night-from-above");
+		commands("time set 6000", "gamemode creative @s", "fill -8 150 -8 8 150 8 minecraft:grass_block",
+			"fill -4 151 6 4 154 6 minecraft:glass", "setblock -3 151 4 minecraft:chest", "setblock -1 151 4 minecraft:campfire",
+			"setblock 1 151 4 minecraft:enchanting_table", "setblock 3 151 4 minecraft:oak_sign{front_text:{messages:['\"Vulkan\"','\"Test\"','\"\"','\"\"']}}",
+			"setblock 5 151 4 minecraft:beacon", "fill 6 151 0 8 151 2 minecraft:water",
+			"tp @s 0 151 -4 0 10",
+			"summon cow -2 151 1 {NoAI:1b,Rotation:[180f,0f]}", "summon zombie 0 151 1 {NoAI:1b,Rotation:[180f,0f],ArmorItems:[{},{},{id:\"diamond_chestplate\",Count:1b,tag:{Enchantments:[{id:\"protection\",lvl:1s}]}},{}]}",
+			"summon sheep 2 151 1 {NoAI:1b,Rotation:[180f,0f]}", "summon item_frame 0 152 5 {Facing:2b,Item:{id:\"clock\",Count:1b}}",
+			"item replace entity @s weapon.mainhand with diamond_sword{Enchantments:[{id:\"sharpness\",lvl:1s}]}",
+			"effect give @s night_vision 1000 0 true");
+		wait(60);
+		terrain();
+		shot("entities");
+		measure("entities");
+		STEPS.add((mc, t) -> {
+			mc.options.renderDebug = true;
+			return true;
+		});
+		wait(10);
+		shot("debug-screen");
+		STEPS.add((mc, t) -> {
+			mc.options.renderDebug = false;
+			mc.setScreen(new InventoryScreen(mc.player));
+			return true;
+		});
+		wait(10);
+		shot("inventory");
+		STEPS.add((mc, t) -> {
+			mc.setScreen(null);
+			mc.options.graphicsMode().set(GraphicsStatus.FABULOUS);
+			mc.levelRenderer.allChanged();
+			return true;
+		});
+		wait(20);
+		terrain();
+		shot("fabulous");
+		commands("effect give @e[type=cow] glowing 1000", "summon creeper 4 151 1 {NoAI:1b}");
+		wait(10);
+		shot("glowing-outline");
+		STEPS.add((mc, t) -> {
+			mc.gameRenderer.checkEntityPostEffect(mc.level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class,
+				mc.player.getBoundingBox().inflate(30)).get(0));
+			return true;
+		});
+		wait(5);
+		shot("creeper-effect");
+	}
+
+	private static void shot(String name) {
+		STEPS.add((mc, t) -> {
+			try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+				Files.createDirectories(OUT);
+				image.writeToFile(OUT.resolve(name + ".png"));
+			}
+			LOGGER.info("[testmod] screenshot {}", name);
+			return true;
+		});
+	}
+
+	private static void commands(String... commands) {
+		STEPS.add((mc, t) -> {
+			MinecraftServer server = mc.getSingleplayerServer();
+			var player = server.getPlayerList().getPlayers().get(0);
+			server.execute(() -> {
+				for (String command : commands) {
+					server.getCommands().performPrefixedCommand(player.createCommandSourceStack().withPermission(4).withSuppressedOutput(), command);
+				}
+			});
+			return true;
+		});
+		wait(20);
+	}
+
+	private static void wait(int count) {
+		STEPS.add((mc, t) -> t >= count);
+	}
+
+	/** Waits until the visible terrain has stopped changing. */
+	private static void terrain() {
+		int[] quiet = {0};
+		STEPS.add((mc, t) -> {
+			quiet[0] = mc.levelRenderer.hasRenderedAllChunks() && mc.levelRenderer.getChunkRenderDispatcher().isQueueEmpty() ? quiet[0] + 1 : 0;
+			if (t > LOADING_TIMEOUT) LOGGER.warn("[testmod] terrain did not settle");
+			return quiet[0] > 20 || t > LOADING_TIMEOUT;
+		});
+	}
+
+	private static void measure(String name) {
+		if (SECONDS <= 0) return;
+		STEPS.add((mc, t) -> {
+			if (t == 0) {
+				frameCount = 0;
+				lastFrame = 0;
+				measuring = true;
+			}
+			if (t < SECONDS * 20) return false;
+			measuring = false;
+			long[] sorted = Arrays.copyOf(frames, frameCount);
+			Arrays.sort(sorted);
+			double total = Arrays.stream(sorted).sum() / 1e9;
+			String line = String.format(Locale.ROOT, "%s: %.1f fps average, %.2f ms median, %.2f ms 99th percentile, %d frames, sections %s",
+				name, frameCount / total, sorted[frameCount / 2] / 1e6, sorted[(int) (frameCount * 0.99)] / 1e6, frameCount,
+				mc.levelRenderer.getChunkStatistics());
+			results.append(line).append('\n');
+			LOGGER.info("[testmod] {}", line);
+			return true;
+		});
+	}
+
+	public static void frame() {
+		if (!measuring) return;
+		long now = System.nanoTime();
+		if (lastFrame != 0) {
+			if (frameCount == frames.length) frames = Arrays.copyOf(frames, frames.length * 2);
+			frames[frameCount++] = now - lastFrame;
+		}
+		lastFrame = now;
+	}
+
+	public static void tick(Minecraft mc) {
+		if (step > STEPS.size()) return;
+		try {
+			if (step == STEPS.size()) {
+				Files.createDirectories(OUT);
+				Files.writeString(OUT.resolve("results.txt"), results);
+				LOGGER.info("[testmod] finished");
+				step++;
+				mc.stop();
+				return;
+			}
+			if (STEPS.get(step).run(mc, ticks)) {
+				step++;
+				ticks = 0;
+			} else {
+				ticks++;
+			}
+		} catch (Exception e) {
+			throw new IllegalStateException("Test step " + step + " failed", e);
+		}
+	}
+}

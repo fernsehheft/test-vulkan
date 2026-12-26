@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "pyroclast_testmod",
+  "version": "1.0.0",
+  "name": "Pyroclast test driver",
+  "license": "MIT",
+  "environment": "client",
+  "mixins": ["pyroclast_testmod.mixins.json"]
+}

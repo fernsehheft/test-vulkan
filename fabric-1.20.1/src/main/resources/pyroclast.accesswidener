@@ -1,0 +1,10 @@
+accessWidener v2 named
+accessible class net/minecraft/client/renderer/LevelRenderer$RenderChunkInfo
+accessible field net/minecraft/client/renderer/LevelRenderer$RenderChunkInfo chunk Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk;
+accessible field com/mojang/blaze3d/vertex/VertexBuffer vertexBufferId I
+accessible field com/mojang/blaze3d/vertex/VertexBuffer indexBufferId I
+accessible field com/mojang/blaze3d/vertex/VertexBuffer arrayObjectId I
+accessible field com/mojang/blaze3d/vertex/VertexBuffer indexCount I
+accessible field com/mojang/blaze3d/vertex/VertexBuffer sequentialIndices Lcom/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer;
+accessible method com/mojang/blaze3d/vertex/VertexBuffer getIndexType ()Lcom/mojang/blaze3d/vertex/VertexFormat$IndexType;
+accessible field com/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer name I
