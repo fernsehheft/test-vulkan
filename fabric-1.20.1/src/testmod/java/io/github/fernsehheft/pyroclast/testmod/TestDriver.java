@@ -1,6 +1,11 @@
 package io.github.fernsehheft.pyroclast.testmod;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.GDI32Util;
+import com.sun.jna.platform.win32.User32;
+import com.sun.jna.platform.win32.WinDef;
+import com.sun.jna.platform.win32.WinUser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +28,8 @@ import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWNativeWin32;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -126,6 +133,60 @@ public final class TestDriver {
 		});
 		wait(5);
 		shot("creeper-effect");
+		window();
+	}
+
+	/** Everything that recreates the swapchain or all textures while the game is running. */
+	private static void window() {
+		STEPS.add((mc, t) -> {
+			mc.gameRenderer.shutdownEffect();
+			mc.options.graphicsMode().set(GraphicsStatus.FANCY);
+			mc.levelRenderer.allChanged();
+			GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), 1280, 720);
+			return true;
+		});
+		wait(20);
+		terrain();
+		shot("resized");
+		windowShot("resized-window");
+		STEPS.add((mc, t) -> {
+			GLFW.glfwIconifyWindow(mc.getWindow().getWindow());
+			return true;
+		});
+		wait(20);
+		STEPS.add((mc, t) -> {
+			// Restoring must not activate the window.
+			User32.INSTANCE.ShowWindow(handle(mc), WinUser.SW_SHOWNOACTIVATE);
+			mc.options.enableVsync().set(true);
+			return true;
+		});
+		wait(20);
+		STEPS.add((mc, t) -> {
+			mc.options.enableVsync().set(false);
+			mc.reloadResourcePacks();
+			return true;
+		});
+		STEPS.add((mc, t) -> t > 20 && mc.getOverlay() == null);
+		STEPS.add((mc, t) -> {
+			mc.options.renderDistance().set(6);
+			return true;
+		});
+		wait(20);
+		terrain();
+		shot("reloaded");
+		windowShot("reloaded-window");
+	}
+
+	private static WinDef.HWND handle(Minecraft mc) {
+		return new WinDef.HWND(new Pointer(GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().getWindow())));
+	}
+
+	/** Saves what actually reached the window, unlike {@link #shot}, which reads the game's own render target. */
+	private static void windowShot(String name) {
+		STEPS.add((mc, t) -> {
+			javax.imageio.ImageIO.write(GDI32Util.getScreenshot(handle(mc)), "png", OUT.resolve(name + ".png").toFile());
+			return true;
+		});
 	}
 
 	private static void shot(String name) {
@@ -157,13 +218,17 @@ public final class TestDriver {
 		STEPS.add((mc, t) -> t >= count);
 	}
 
-	/** Waits until the visible terrain has stopped changing. */
+	/** Waits until no more chunks arrive and the visible terrain has stopped changing. */
 	private static void terrain() {
 		int[] quiet = {0};
+		int[] loaded = {0};
 		STEPS.add((mc, t) -> {
-			quiet[0] = mc.levelRenderer.hasRenderedAllChunks() && mc.levelRenderer.getChunkRenderDispatcher().isQueueEmpty() ? quiet[0] + 1 : 0;
+			int chunks = mc.level.getChunkSource().getLoadedChunksCount();
+			boolean arriving = chunks != loaded[0];
+			loaded[0] = chunks;
+			quiet[0] = !arriving && mc.levelRenderer.hasRenderedAllChunks() && mc.levelRenderer.getChunkRenderDispatcher().isQueueEmpty() ? quiet[0] + 1 : 0;
 			if (t > LOADING_TIMEOUT) LOGGER.warn("[testmod] terrain did not settle");
-			return quiet[0] > 20 || t > LOADING_TIMEOUT;
+			return quiet[0] > 40 || t > LOADING_TIMEOUT;
 		});
 	}
 
