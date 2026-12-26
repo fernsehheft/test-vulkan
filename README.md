@@ -16,6 +16,16 @@ engine is written from scratch and contains no code from other Vulkan mods.
 The mods are on the [releases page](https://github.com/fernsehheft/test-vulkan/releases/latest).
 [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
+## Shader packs
+
+Packs in the OptiFine/Iris format can be used without Sodium or Iris:
+
+1. Open Options, Video Settings, Shader Packs.
+2. Drop the pack's zip file onto the window, or press Open Folder and put it there.
+3. Click the pack. Pack Options changes its settings.
+
+Not every pack works yet. See the limits in the [changelog](CHANGELOG.md).
+
 ## Layout
 
 ```

@@ -19,6 +19,27 @@ puts them where LWJGL normally keeps the addresses of the driver's functions, so
 every OpenGL call of any mod arrives there, no matter how it is made. Functions
 without an implementation, and ones that fail, return 0 and are logged once.
 
+## Shader packs
+
+`core/shaderpack` loads packs in the OptiFine/Iris format. It was written from
+the format's documentation and contains no code from those mods.
+
+- `ShaderPack` reads the files, options and `shaders.properties`.
+- `GlslTransformer` turns the programs into Vulkan GLSL. What differs between
+  kinds of draws, such as where positions and matrices come from, is supplied as
+  a `Glue`.
+- `PackRenderer` owns the color buffers, depth textures and shadow map, and runs
+  the passes. A frame is: shadow map, opaque geometry, hand, `deferred`,
+  translucent geometry, `composite`, `final`.
+- Values that the game's vertices lack (`mc_midTexCoord`, `at_tangent`,
+  `at_midBlock`) are computed in the vertex shader, which reads the other corners
+  of the quad from the vertex buffer. Block numbers (`mc_Entity`) are stored in
+  unused bits of the light values.
+
+Each mod decides which program draws what (`PackSession` in 1.21.11,
+`PackPrograms` in 1.20.1). If a pack fails, the world is drawn without it and
+the reason appears in the chat and the log.
+
 ## Minecraft 1.21.11
 
 This version renders through an internal GPU abstraction (`GpuDevice`,
