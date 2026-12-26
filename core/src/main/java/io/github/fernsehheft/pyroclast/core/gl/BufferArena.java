@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import org.lwjgl.vulkan.EXTTransformFeedback;
 
 /**
  * Hands out ranges of a few large device-local buffers. Meshes that share a
@@ -15,7 +16,8 @@ import java.util.TreeSet;
  */
 final class BufferArena {
 	private static final long BLOCK_SIZE = 64L << 20;
-	private static final int USAGE = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	private static final int USAGE = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
+		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 	/** A multiple of the 32 byte block vertex, so terrain can address ranges by vertex index. */
 	static final int ALIGNMENT = 64;
@@ -79,17 +81,21 @@ final class BufferArena {
 
 	private BufferArena() {}
 
+	private static int usage() {
+		return Gpu.context().transformFeedback ? USAGE | EXTTransformFeedback.VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT : USAGE;
+	}
+
 	static Allocation allocate(long bytes) {
 		long size = (bytes + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
 		if (size > BLOCK_SIZE / 4) {
-			VulkanBuffer own = new VulkanBuffer(Gpu.context(), size, USAGE, VulkanBuffer.Memory.DEVICE);
+			VulkanBuffer own = new VulkanBuffer(Gpu.context(), size, usage(), VulkanBuffer.Memory.DEVICE);
 			return new Allocation(own, own.handle, 0, size);
 		}
 		for (Block block : BLOCKS) {
 			long offset = block.free.allocate(size);
 			if (offset >= 0) return new Allocation(block, block.buffer.handle, offset, size);
 		}
-		Block block = new Block(new VulkanBuffer(Gpu.context(), BLOCK_SIZE, USAGE, VulkanBuffer.Memory.DEVICE), new FreeList(BLOCK_SIZE));
+		Block block = new Block(new VulkanBuffer(Gpu.context(), BLOCK_SIZE, usage(), VulkanBuffer.Memory.DEVICE), new FreeList(BLOCK_SIZE));
 		BLOCKS.add(block);
 		return new Allocation(block, block.buffer.handle, block.free.allocate(size), size);
 	}

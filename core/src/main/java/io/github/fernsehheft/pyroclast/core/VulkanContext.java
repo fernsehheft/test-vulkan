@@ -46,6 +46,8 @@ public final class VulkanContext implements AutoCloseable {
     public final boolean debug;
     /** True when one indirect draw call can draw many meshes with their own instance index. */
     public boolean multiDrawIndirect;
+    /** True when vertex shader outputs can be written to buffers. */
+    public boolean transformFeedback;
 
     private final long debugMessenger;
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
@@ -278,7 +280,17 @@ public final class VulkanContext implements AutoCloseable {
 
         multiDrawIndirect = available.multiDrawIndirect() && available.drawIndirectFirstInstance();
 
-        PointerBuffer extensions = stack.mallocPointer(requiredDeviceExtensions().size());
+        Set<String> present = deviceExtensions(physicalDevice, stack);
+        VkPhysicalDeviceTransformFeedbackFeaturesEXT feedback = VkPhysicalDeviceTransformFeedbackFeaturesEXT.calloc(stack).sType$Default();
+        if (present.contains(EXTTransformFeedback.VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME)) {
+            vkGetPhysicalDeviceFeatures2(physicalDevice, VkPhysicalDeviceFeatures2.calloc(stack).sType$Default().pNext(feedback.address()));
+            transformFeedback = feedback.transformFeedback();
+            feedback.geometryStreams(false);
+            if (transformFeedback) v13.pNext(feedback.address());
+        }
+
+        PointerBuffer extensions = stack.mallocPointer(requiredDeviceExtensions().size() + 1);
+        if (transformFeedback) extensions.put(stack.UTF8(EXTTransformFeedback.VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME));
         requiredDeviceExtensions().forEach(name -> extensions.put(stack.UTF8(name)));
         VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(1, stack).sType$Default()
                 .queueFamilyIndex(queueFamily)

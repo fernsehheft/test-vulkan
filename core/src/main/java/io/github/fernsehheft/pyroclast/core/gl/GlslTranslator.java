@@ -9,8 +9,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Rewrites a desktop OpenGL vertex and fragment shader pair (GLSL 1.10 to 1.50,
- * as written by Minecraft and resource packs) into Vulkan GLSL.
+ * Rewrites a desktop OpenGL vertex and fragment shader pair (GLSL 1.10 and newer,
+ * as written by Minecraft, resource packs and mods) into Vulkan GLSL.
  *
  * <p>Loose uniforms move into one std140 block that both stages share, samplers
  * and stage inputs and outputs get explicit bindings, and clip space depth is
@@ -21,6 +21,8 @@ public final class GlslTranslator {
 	/** Everything lives in descriptor set 0: the uniform block first, then the samplers. */
 	public static final int UNIFORM_BINDING = 0;
 	public static final int FIRST_SAMPLER_BINDING = 1;
+	/** Uniform blocks of the shaders themselves. */
+	public static final int FIRST_BLOCK_BINDING = 32;
 
 	/** A member of the shared uniform block. {@code arrayLength} is 0 for non-arrays. */
 	public record Uniform(String name, UniformType type, int arrayLength, int offset) {
@@ -31,7 +33,22 @@ public final class GlslTranslator {
 
 	public record Sampler(String name, String type, int binding) {}
 
+	/** A uniform block of the shader, filled from a uniform buffer. */
+	public record Block(String name, int binding, int size, int defaultPoint) {}
+
+	/**
+	 * Vertex shader outputs to write to buffers.
+	 *
+	 * @param interleaved whether all go to one buffer, or each to its own
+	 */
+	public record Feedback(List<String> outputs, boolean interleaved) {}
+
 	public record Attribute(String name, String type, int location) {
+		public int slots() {
+			UniformType known = UniformType.byName(type);
+			return known == null ? 1 : known.columns;
+		}
+
 		public boolean integer() {
 			return type.startsWith("i") || type.startsWith("u");
 		}
@@ -42,7 +59,7 @@ public final class GlslTranslator {
 	 *                         uniform, or -1 when the shader does not use it
 	 */
 	public record Result(String vertex, String fragment, List<Uniform> uniforms, int uniformSize,
-						 List<Sampler> samplers, List<Attribute> attributes, int instanceLocation) {}
+						 List<Sampler> samplers, List<Block> blocks, List<Attribute> attributes, int instanceLocation, int[] feedbackStrides) {}
 
 	public static final class TranslationException extends Exception {
 		public TranslationException(String message) {
@@ -50,13 +67,18 @@ public final class GlslTranslator {
 		}
 	}
 
-	private record Declaration(String qualifiers, String type, String name, int arrayLength, String initializer) {}
+	private record Declaration(String qualifiers, String type, String name, int arrayLength, String initializer, int location) {}
 
 	private static final Pattern STORAGE = Pattern.compile(
 		"^((?:(?:layout\\s*\\([^)]*\\)|flat|smooth|noperspective|centroid|invariant|highp|mediump|lowp)\\s+|layout\\s*\\([^)]*\\)\\s*)*)"
 			+ "(uniform|in|out|attribute|varying)\\s+((?:(?:highp|mediump|lowp|flat|smooth|noperspective|centroid)\\s+)*)(\\w+)\\s*(.*)$",
 		Pattern.DOTALL);
 	private static final Pattern DECLARATOR = Pattern.compile("^(\\w+)\\s*(?:\\[\\s*(\\w+)\\s*])?\\s*(?:=\\s*(.*))?$", Pattern.DOTALL);
+	private static final Pattern FIXED_INPUT = Pattern.compile("layout\\s*\\([^)]*\\blocation\\s*=\\s*(\\d+)[^)]*\\)\\s*in\\s+(mat)?");
+	private static final Pattern OUTPUT = Pattern.compile("\\b(?:out|varying)\\s+(?:(?:highp|mediump|lowp)\\s+)?(\\w+)\\s+(\\w+(?:\\s*,\\s*\\w+)*)\\s*;");
+	private static final Pattern LOCATION = Pattern.compile("\\blocation\\s*=\\s*(\\d+)");
+	private static final Pattern BINDING = Pattern.compile("\\bbinding\\s*=\\s*(\\d+)");
+	private static final Pattern BLOCK_BODY = Pattern.compile("^\\{(.*)}\\s*(\\w+)?\\s*$", Pattern.DOTALL);
 	private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)");
 	private static final Pattern DEFINE_INT = Pattern.compile("^#\\s*define\\s+(\\w+)\\s+\\(?(\\d+)\\)?\\s*$");
 	private static final Pattern VERSION = Pattern.compile("(?m)^\\s*#\\s*version\\s+(\\d+).*$");
@@ -70,12 +92,20 @@ public final class GlslTranslator {
 	private final Map<String, Sampler> samplers = new LinkedHashMap<>();
 	private final Map<String, Integer> varyings = new HashMap<>();
 	private final List<Attribute> attributes = new ArrayList<>();
+	private final Map<String, Block> blocks = new LinkedHashMap<>();
+	private final Map<String, Integer> outputLocations;
+	private final Map<String, String> feedbackLayouts = new HashMap<>();
+	private final Feedback feedback;
+	private int[] feedbackStrides = {};
+	private int reservedAttributes;
 	private int uniformEnd;
 	private int nextVarying;
 	private int instanceLocation = -1;
 
-	private GlslTranslator(Map<String, Integer> attributeLocations, String instanceUniform) {
+	private GlslTranslator(Map<String, Integer> attributeLocations, Map<String, Integer> outputLocations, String instanceUniform, Feedback feedback) {
 		this.attributeLocations = attributeLocations;
+		this.outputLocations = outputLocations;
+		this.feedback = feedback;
 		this.instanceUniform = instanceUniform;
 	}
 
@@ -86,11 +116,65 @@ public final class GlslTranslator {
 	 */
 	public static Result translate(String vertex, String fragment, Map<String, Integer> attributeLocations,
 								   String instanceUniform) throws TranslationException {
-		GlslTranslator t = new GlslTranslator(attributeLocations, instanceUniform);
+		return translate(vertex, fragment, attributeLocations, Map.of(), instanceUniform, null);
+	}
+
+	/**
+	 * @param fragment        may be null when only the feedback of the vertex shader matters
+	 * @param outputLocations locations fixed by glBindFragDataLocation
+	 * @param feedback        or null
+	 */
+	public static Result translate(String vertex, String fragment, Map<String, Integer> attributeLocations, Map<String, Integer> outputLocations,
+								   String instanceUniform, Feedback feedback) throws TranslationException {
+		GlslTranslator t = new GlslTranslator(attributeLocations, outputLocations, instanceUniform, feedback);
+		Matcher fixed = FIXED_INPUT.matcher(stripComments(vertex));
+		while (fixed.find()) t.reservedAttributes = Math.max(t.reservedAttributes, Integer.parseInt(fixed.group(1)) + (fixed.group(2) != null ? 4 : 1));
+		if (feedback != null) t.layOutFeedback(stripComments(vertex));
 		Stage vs = t.parse(vertex, true);
-		Stage fs = t.parse(fragment, false);
-		return new Result(t.emit(vs), t.emit(fs), List.copyOf(t.uniforms.values()), align(t.uniformEnd, 16),
-			List.copyOf(t.samplers.values()), List.copyOf(t.attributes), t.instanceLocation);
+		Stage fs = fragment == null ? null : t.parse(fragment, false);
+		return new Result(t.emit(vs), fs == null ? null : t.emit(fs), List.copyOf(t.uniforms.values()), align(t.uniformEnd, 16),
+			List.copyOf(t.samplers.values()), List.copyOf(t.blocks.values()), List.copyOf(t.attributes), t.instanceLocation, t.feedbackStrides);
+	}
+
+	private void layOutFeedback(String vertex) throws TranslationException {
+		Map<String, UniformType> types = new HashMap<>();
+		Matcher output = OUTPUT.matcher(vertex);
+		while (output.find()) {
+			UniformType type = UniformType.byName(output.group(1));
+			if (type != null) {
+				for (String name : output.group(2).split(",")) types.put(name.strip(), type);
+			}
+		}
+		List<Integer> strides = new ArrayList<>();
+		List<String> buffers = new ArrayList<>();
+		int offset = 0;
+		for (String name : feedback.outputs) {
+			if (name.startsWith("gl_SkipComponents")) {
+				offset += 4 * Integer.parseInt(name.substring("gl_SkipComponents".length()));
+				continue;
+			}
+			if (name.equals("gl_NextBuffer")) {
+				strides.add(offset);
+				offset = 0;
+				continue;
+			}
+			UniformType type = types.get(name);
+			if (type == null) throw new TranslationException("Cannot capture output '" + name + "'");
+			feedbackLayouts.put(name, ", xfb_buffer=" + strides.size() + ", xfb_offset=" + offset);
+			buffers.add(name);
+			offset += 4 * type.columns * type.rows;
+			if (!feedback.interleaved) {
+				strides.add(offset);
+				offset = 0;
+			}
+		}
+		if (feedback.interleaved) strides.add(offset);
+		feedbackStrides = strides.stream().mapToInt(i -> i).toArray();
+		for (String name : buffers) {
+			String layout = feedbackLayouts.get(name);
+			int buffer = Integer.parseInt(layout.substring(layout.indexOf('=') + 1, layout.indexOf(',', 2)));
+			feedbackLayouts.put(name, layout + ", xfb_stride=" + feedbackStrides[buffer]);
+		}
 	}
 
 	private final class Stage {
@@ -114,12 +198,12 @@ public final class GlslTranslator {
 		text = RESERVED.matcher(text).replaceAll("pyro_$1");
 		text = text.replaceAll("\\bgl_VertexID\\b", "gl_VertexIndex").replaceAll("\\bgl_InstanceID\\b", "gl_InstanceIndex");
 		if (legacy) {
-			text = text.replaceAll("\\btexture2D\\b", "texture");
 			if (!isVertex && text.contains("gl_FragColor")) {
 				text = text.replaceAll("\\bgl_FragColor\\b", "pyro_FragColor");
 				stage.legacyOutput = true;
 			}
 		}
+		text = text.replaceAll("\\btexture2D(Lod|Proj|Grad|LodOffset|Offset)?\\b", "texture$1");
 		for (String statement : split(text)) {
 			String trimmed = statement.strip();
 			if (trimmed.startsWith("#")) {
@@ -133,17 +217,65 @@ public final class GlslTranslator {
 				continue;
 			}
 			if (m.group(5).startsWith("{")) {
-				throw new TranslationException("Interface block '" + m.group(4) + "' is not supported");
+				block(stage, m.group(1), m.group(2), m.group(4), m.group(5));
+				continue;
 			}
+			Matcher fixed = LOCATION.matcher(m.group(1));
+			int location = fixed.find() ? Integer.parseInt(fixed.group(1)) : -1;
 			String qualifiers = (m.group(1) + " " + m.group(3)).replaceAll("layout\\s*\\([^)]*\\)", "")
 				.replaceAll("\\b(highp|mediump|lowp|invariant)\\b", "").strip();
-			for (Declaration d : declarators(stage, qualifiers, m.group(4), m.group(5))) {
+			for (Declaration d : declarators(stage, qualifiers, m.group(4), m.group(5), location)) {
 				declare(stage, m.group(2), d);
 			}
 			// Keep the line count so compiler messages still point at the source.
 			stage.body.append("\n".repeat((int) statement.chars().filter(c -> c == '\n').count()));
 		}
 		return stage;
+	}
+
+	private void block(Stage stage, String qualifiers, String storage, String name, String rest) throws TranslationException {
+		Matcher m = BLOCK_BODY.matcher(rest);
+		if (!m.matches()) throw new TranslationException("Interface block '" + name + "' is not supported");
+		if (storage.equals("uniform")) {
+			int size = 0;
+			for (String member : m.group(1).split(";")) {
+				if (member.isBlank()) continue;
+				String[] words = member.strip().replaceAll("layout\\s*\\([^)]*\\)|\\b(highp|mediump|lowp)\\b", "").strip().split("\\s+", 2);
+				UniformType type = UniformType.byName(words[0]);
+				if (type == null || words.length < 2) { // A structure: whoever fills the buffer knows its size.
+					size = 0;
+					break;
+				}
+				for (Declaration d : declarators(stage, "", words[0], words[1], -1)) {
+					size = align(size, type.alignment(d.arrayLength > 0)) + type.size(d.arrayLength);
+				}
+			}
+			Matcher fixed = BINDING.matcher(qualifiers);
+			int point = fixed.find() ? Integer.parseInt(fixed.group(1)) : 0;
+			int blockSize = align(size, 16);
+			Block block = blocks.computeIfAbsent(name, n -> new Block(n, FIRST_BLOCK_BINDING + blocks.size(), blockSize, point));
+			stage.body.append("layout(std140").append(qualifiers.contains("row_major") ? ", row_major" : "").append(", set=0, binding=")
+				.append(block.binding).append(") uniform ");
+		} else {
+			boolean input = !storage.equals("out");
+			if (stage.isVertex == input) throw new TranslationException("Interface block '" + name + "' is not supported");
+			int slots = 0;
+			for (String member : m.group(1).split(";")) {
+				String[] words = member.strip().replaceAll("\\b(highp|mediump|lowp|flat|smooth|noperspective|centroid)\\b", "").strip().split("\\s+", 2);
+				if (words.length < 2) continue;
+				for (Declaration d : declarators(stage, "", words[0], words[1], -1)) slots += slots(d);
+			}
+			Integer location = nextVarying;
+			if (input) {
+				location = varyings.get("{" + name);
+				if (location == null) throw new TranslationException("Block '" + name + "' is not written by the vertex shader");
+			} else {
+				varyings.put("{" + name, nextVarying);
+				nextVarying += slots;
+			}
+			stage.body.append("layout(location=").append(location).append(") ").append(storage).append(' ');
+		}
+		stage.body.append(name).append(' ').append(rest).append(";");
 	}
 
 	private static void directive(Stage stage, String line) {
@@ -159,7 +291,7 @@ public final class GlslTranslator {
 		stage.body.append(line).append('\n');
 	}
 
-	private static List<Declaration> declarators(Stage stage, String qualifiers, String type, String rest)
+	private static List<Declaration> declarators(Stage stage, String qualifiers, String type, String rest, int location)
 		throws TranslationException {
 		List<Declaration> result = new ArrayList<>();
 		String typeArray = null;
@@ -172,7 +304,7 @@ public final class GlslTranslator {
 			Matcher m = DECLARATOR.matcher(part.strip());
 			if (!m.matches()) throw new TranslationException("Cannot parse declaration '" + type + " " + part.strip() + "'");
 			String size = m.group(2) != null ? m.group(2) : typeArray;
-			result.add(new Declaration(qualifiers, type, m.group(1), size == null ? 0 : arraySize(stage, size), m.group(3)));
+			result.add(new Declaration(qualifiers, type, m.group(1), size == null ? 0 : arraySize(stage, size), m.group(3), location));
 		}
 		return result;
 	}
@@ -186,7 +318,8 @@ public final class GlslTranslator {
 
 	private void declare(Stage stage, String storage, Declaration d) throws TranslationException {
 		if (storage.equals("uniform")) {
-			if (d.type.contains("sampler")) {
+			if (d.type.contains("sampler") || d.type.contains("image")) {
+				if (!d.type.matches("[iu]?sampler2D")) throw new TranslationException("Uniform '" + d.name + "' has unsupported type " + d.type);
 				Sampler sampler = samplers.computeIfAbsent(d.name, n -> new Sampler(n, d.type, FIRST_SAMPLER_BINDING + samplers.size()));
 				stage.body.append("layout(set=0, binding=").append(sampler.binding)
 					.append(") uniform ").append(d.type).append(' ').append(d.name).append(';');
@@ -204,15 +337,17 @@ public final class GlslTranslator {
 		String array = d.arrayLength > 0 ? "[" + d.arrayLength + "]" : "";
 		if (stage.isVertex && input) {
 			Integer bound = attributeLocations.get(d.name);
-			int location = bound != null ? bound : freeAttribute(slots);
+			int location = d.location >= 0 ? d.location : bound != null ? bound : freeAttribute(slots);
 			attributes.add(new Attribute(d.name, d.type, location));
 			stage.body.append("layout(location=").append(location).append(") in ");
 		} else if (stage.isVertex) {
-			varyings.put(d.name, nextVarying);
-			stage.body.append("layout(location=").append(nextVarying).append(") ").append(d.qualifiers).append(" out ");
+			// Outputs and inputs with a fixed location match by it and may have different names.
+			varyings.put(d.location >= 0 ? "#" + d.location : d.name, nextVarying);
+			stage.body.append("layout(location=").append(nextVarying).append(feedbackLayouts.getOrDefault(d.name, "")).append(") ")
+				.append(d.qualifiers).append(" out ");
 			nextVarying += slots;
 		} else if (input) {
-			Integer location = varyings.get(d.name);
+			Integer location = varyings.get(d.location >= 0 ? "#" + d.location : d.name);
 			if (location == null) {
 				// OpenGL allows an input the vertex stage never writes as long as its value does not matter.
 				if (d.arrayLength > 0) throw new TranslationException("Input '" + d.name + "' is not written by the vertex shader");
@@ -221,8 +356,9 @@ public final class GlslTranslator {
 			}
 			stage.body.append("layout(location=").append(location).append(") ").append(d.qualifiers).append(" in ");
 		} else {
-			stage.body.append("layout(location=").append(stage.nextOutput).append(") out ");
-			stage.nextOutput += slots;
+			int location = d.location >= 0 ? d.location : outputLocations.getOrDefault(d.name, stage.nextOutput);
+			stage.body.append("layout(location=").append(location).append(") out ");
+			stage.nextOutput = Math.max(stage.nextOutput, location + slots);
 		}
 		stage.body.append(d.type).append(' ').append(d.name).append(array).append(';');
 	}
@@ -233,9 +369,9 @@ public final class GlslTranslator {
 	}
 
 	private int freeAttribute(int slots) {
-		int location = 0;
+		int location = reservedAttributes;
 		for (int used : attributeLocations.values()) location = Math.max(location, used + 1);
-		for (Attribute used : attributes) location = Math.max(location, used.location + 1);
+		for (Attribute used : attributes) location = Math.max(location, used.location + used.slots());
 		if (instanceLocation >= 0) location = Math.max(location, instanceLocation + 1);
 		return location;
 	}
@@ -257,6 +393,7 @@ public final class GlslTranslator {
 
 	private String emit(Stage stage) throws TranslationException {
 		StringBuilder out = new StringBuilder("#version 450\n");
+		if (stage.isVertex && !feedbackLayouts.isEmpty()) out.append("#extension GL_ARB_enhanced_layouts : enable\n");
 		if (!stage.used.isEmpty()) {
 			out.append("layout(std140, set=0, binding=").append(UNIFORM_BINDING).append(") uniform PyroUniforms {\n");
 			for (Uniform u : uniforms.values()) {

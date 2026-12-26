@@ -77,6 +77,7 @@ public final class IndirectBatch {
 		int[] ints = meshes.ints;
 		for (int i = 0; i < size; i++) {
 			GlBuffer indices = meshes.indexBuffers[i];
+			indices.sync();
 			if (indices.buffer == 0) continue;
 			int at = i * MeshList.INTS;
 			int indexSize = ints[at + 1];

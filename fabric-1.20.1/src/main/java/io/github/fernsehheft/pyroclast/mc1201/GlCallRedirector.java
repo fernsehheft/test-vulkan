@@ -56,11 +56,8 @@ public final class GlCallRedirector implements IMixinConfigPlugin {
 				if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC) continue;
 				boolean known = facadeMethods.contains(call.name + call.desc);
 				if (call.owner.startsWith("org/lwjgl/opengl/")) {
-					if (!known) {
-						throw new IllegalStateException("OpenGL call without a Vulkan implementation: " + call.owner + "." + call.name
-							+ call.desc + " in " + targetClassName + "." + method.name);
-					}
-					call.owner = FACADE;
+					// Calls that other mods add to these classes may be to anything; GlFunctionTable takes care of the rest.
+					if (known) call.owner = FACADE;
 				} else if (call.owner.equals(GLFW) && known) {
 					call.owner = FACADE;
 				}

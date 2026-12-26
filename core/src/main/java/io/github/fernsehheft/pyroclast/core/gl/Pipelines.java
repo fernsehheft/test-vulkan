@@ -5,6 +5,7 @@ import static org.lwjgl.opengl.GL14.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 import io.github.fernsehheft.pyroclast.core.VulkanException;
+import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,15 +35,23 @@ final class Pipelines {
 	static final int INSTANCE_STRIDE = 12;
 	/** The (0, 0, 0, 1) OpenGL supplies for attributes the vertex data lacks, as floats and then as ints. */
 	static final int DEFAULTS_BINDING = 2;
+	/** Second and further vertex buffers. */
+	static final int EXTRA_BINDING = 3;
 
 	private static final int[] DYNAMIC_STATES = {
 		VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
 		VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
-		VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_DEPTH_BIAS
+		VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_DEPTH_BIAS,
+		VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP,
+		VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+		VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE
 	};
 
-	/** The baked state. {@code blend} packs the equation and factors, or is 0 without blending. */
-	record Key(int program, int layout, int topologyClass, int colorFormat, boolean depth, long blend, int colorMask, int logicOp,
+	/**
+	 * The baked state. {@code colorFormats} has eight bits per output, and {@code blend} packs the equations
+	 * and factors, or is 0 without blending.
+	 */
+	record Key(int program, int layout, int topologyClass, long colorFormats, int outputs, int depthFormat, long blend, int colorMask, int logicOp,
 			   boolean lines) {}
 
 	private static final Map<Key, Long> PIPELINES = new HashMap<>();
@@ -85,9 +94,9 @@ final class Pipelines {
 		};
 	}
 
-	static long packBlend(int equation, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+	static long packBlend(int equation, int alphaEquation, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
 		return 1 | (long) blendOp(equation) << 1 | (long) factor(srcRgb) << 8 | (long) factor(dstRgb) << 16
-			| (long) factor(srcAlpha) << 24 | (long) factor(dstAlpha) << 32;
+			| (long) factor(srcAlpha) << 24 | (long) factor(dstAlpha) << 32 | (long) blendOp(alphaEquation) << 40;
 	}
 
 	private static int blendOp(int equation) {
@@ -113,63 +122,92 @@ final class Pipelines {
 			case GL_DST_ALPHA -> VK_BLEND_FACTOR_DST_ALPHA;
 			case GL_ONE_MINUS_DST_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
 			case GL_SRC_ALPHA_SATURATE -> VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
-			default -> throw new IllegalArgumentException("Unsupported blend factor 0x" + Integer.toHexString(factor));
+			case GL_CONSTANT_COLOR -> VK_BLEND_FACTOR_CONSTANT_COLOR;
+			case GL_ONE_MINUS_CONSTANT_COLOR -> VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+			case GL_CONSTANT_ALPHA -> VK_BLEND_FACTOR_CONSTANT_ALPHA;
+			case GL_ONE_MINUS_CONSTANT_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+			default -> VK_BLEND_FACTOR_ONE;
 		};
 	}
 
 	/** GL_CLEAR to GL_SET are in the same order as VkLogicOp. */
 	static int logicOp(int op) {
-		return op - GL_CLEAR;
+		return op >= GL_CLEAR && op <= GL_SET ? op - GL_CLEAR : VK_LOGIC_OP_COPY;
+	}
+
+	static int stencilOp(int op) {
+		return switch (op) {
+			case GL_ZERO -> VK_STENCIL_OP_ZERO;
+			case GL_REPLACE -> VK_STENCIL_OP_REPLACE;
+			case GL_INCR -> VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+			case GL_DECR -> VK_STENCIL_OP_DECREMENT_AND_CLAMP;
+			case GL_INVERT -> VK_STENCIL_OP_INVERT;
+			case GL_INCR_WRAP -> VK_STENCIL_OP_INCREMENT_AND_WRAP;
+			case GL_DECR_WRAP -> VK_STENCIL_OP_DECREMENT_AND_WRAP;
+			default -> VK_STENCIL_OP_KEEP;
+		};
 	}
 
 	static int compareOp(int function) {
-		return function - GL_NEVER; // GL_NEVER to GL_ALWAYS are in VkCompareOp order.
+		return function >= GL_NEVER && function <= GL_ALWAYS ? function - GL_NEVER : VK_COMPARE_OP_LESS; // GL_NEVER to GL_ALWAYS are in VkCompareOp order.
+	}
+
+	static int binding(int buffer) {
+		return buffer == 0 ? VERTEX_BINDING : EXTRA_BINDING + buffer - 1;
 	}
 
 	private static long create(Key key, GlProgram program, VertexLayout layout) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(program.fragmentModule == 0 ? 1 : 2, stack);
 			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(program.vertexModule).pName(stack.UTF8("main"));
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(program.fragmentModule).pName(stack.UTF8("main"));
+			if (program.fragmentModule != 0) stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(program.fragmentModule).pName(stack.UTF8("main"));
 
 			// Every described binding must have a buffer when drawing, so leave out the unused one.
 			boolean instanced = program.instanceLocation >= 0;
-			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(instanced ? 3 : 2, stack);
-			bindings.get(0).set(VERTEX_BINDING, layout.stride, VK_VERTEX_INPUT_RATE_VERTEX);
-			bindings.get(1).set(DEFAULTS_BINDING, 0, VK_VERTEX_INPUT_RATE_VERTEX);
-			if (instanced) bindings.get(2).set(INSTANCE_BINDING, INSTANCE_STRIDE, VK_VERTEX_INPUT_RATE_INSTANCE);
+			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(layout.strides.length + (instanced ? 2 : 1), stack);
+			for (int i = 0; i < layout.strides.length; i++) {
+				bindings.get().set(binding(i), layout.strides[i], layout.divisors[i] > 0 ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX);
+			}
+			bindings.get().set(DEFAULTS_BINDING, 0, VK_VERTEX_INPUT_RATE_VERTEX);
+			if (instanced) bindings.get().set(INSTANCE_BINDING, INSTANCE_STRIDE, VK_VERTEX_INPUT_RATE_INSTANCE);
+			bindings.flip();
 
 			VkVertexInputAttributeDescription.Buffer attributes =
-				VkVertexInputAttributeDescription.calloc(program.attributes.size() + (instanced ? 1 : 0), stack);
+				VkVertexInputAttributeDescription.calloc(program.attributes.stream().mapToInt(GlslTranslator.Attribute::slots).sum() + (instanced ? 1 : 0), stack);
 			for (GlslTranslator.Attribute a : program.attributes) {
-				int format = a.location() < layout.formats.length ? layout.formats[a.location()] : VK_FORMAT_UNDEFINED;
-				// Some of the game's shaders declare an integer attribute as float and never use it.
-				// OpenGL leaves its value undefined and Vulkan forbids it, so it gets the default.
-				if (format != VK_FORMAT_UNDEFINED && VertexLayout.isInteger(format) == a.integer()) {
-					attributes.get().set(a.location(), VERTEX_BINDING, format, layout.offsets[a.location()]);
-				} else if (a.integer()) {
-					attributes.get().set(a.location(), DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SINT, 16);
-				} else {
-					attributes.get().set(a.location(), DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SFLOAT, 0);
+				for (int location = a.location(); location < a.location() + a.slots(); location++) {
+					int format = location < layout.formats.length ? layout.formats[location] : VK_FORMAT_UNDEFINED;
+					// Some of the game's shaders declare an integer attribute as float and never use it.
+					// OpenGL leaves its value undefined and Vulkan forbids it, so it gets the default.
+					if (format != VK_FORMAT_UNDEFINED && VertexLayout.isInteger(format) == a.integer()) {
+						attributes.get().set(location, binding(layout.bindings[location]), format, layout.offsets[location]);
+					} else if (a.integer()) {
+						attributes.get().set(location, DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SINT, 16);
+					} else {
+						attributes.get().set(location, DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SFLOAT, 0);
+					}
 				}
 			}
 			if (instanced) attributes.get().set(program.instanceLocation, INSTANCE_BINDING, VK_FORMAT_R32G32B32_SFLOAT, 0);
 			attributes.flip();
 
-			VkPipelineColorBlendAttachmentState.Buffer blend = VkPipelineColorBlendAttachmentState.calloc(1, stack)
-				.colorWriteMask(key.colorMask).blendEnable(key.blend != 0);
-			if (key.blend != 0) {
-				int op = (int) (key.blend >> 1) & 0x7F;
-				blend.colorBlendOp(op).alphaBlendOp(op)
+			VkPipelineColorBlendAttachmentState.Buffer blend = VkPipelineColorBlendAttachmentState.calloc(key.outputs, stack);
+			for (int i = 0; i < key.outputs; i++) {
+				VkPipelineColorBlendAttachmentState state = blend.get(i).colorWriteMask(key.colorMask).blendEnable(key.blend != 0);
+				if (key.blend == 0) continue;
+				state.colorBlendOp((int) (key.blend >> 1) & 0x7F).alphaBlendOp((int) (key.blend >> 40) & 0x7F)
 					.srcColorBlendFactor((int) (key.blend >> 8) & 0xFF).dstColorBlendFactor((int) (key.blend >> 16) & 0xFF)
 					.srcAlphaBlendFactor((int) (key.blend >> 24) & 0xFF).dstAlphaBlendFactor((int) (key.blend >> 32) & 0xFF);
 			}
 			VkPipelineColorBlendStateCreateInfo blendState = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default()
 				.logicOpEnable(key.logicOp >= 0).logicOp(Math.max(0, key.logicOp));
 			VkPipelineRenderingCreateInfo rendering = VkPipelineRenderingCreateInfo.calloc(stack).sType$Default()
-				.depthAttachmentFormat(key.depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED);
-			if (key.colorFormat != VK_FORMAT_UNDEFINED) {
-				rendering.pColorAttachmentFormats(stack.ints(key.colorFormat));
+				.depthAttachmentFormat(key.depthFormat)
+				.stencilAttachmentFormat(key.depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT ? key.depthFormat : VK_FORMAT_UNDEFINED);
+			if (key.colorFormats != 0) {
+				IntBuffer formats = stack.mallocInt(key.outputs);
+				for (int i = 0; i < key.outputs; i++) formats.put(i, (int) (key.colorFormats >>> 8 * i) & 0xFF);
+				rendering.pColorAttachmentFormats(formats);
 				blendState.pAttachments(blend);
 			}
 
@@ -180,7 +218,6 @@ final class Pipelines {
 					.pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(attributes))
 				.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(key.topologyClass))
 				.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
-				// Images are bottom-up like in OpenGL, which mirrors the winding Vulkan sees.
 				.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
 					.polygonMode(key.lines ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL).frontFace(VK_FRONT_FACE_CLOCKWISE).lineWidth(1))
 				.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))

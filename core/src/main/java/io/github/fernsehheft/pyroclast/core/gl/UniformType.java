@@ -36,6 +36,19 @@ public enum UniformType {
 		return name().toLowerCase(java.util.Locale.ROOT);
 	}
 
+	public int glType() {
+		return switch (this) {
+			case FLOAT -> 0x1406;
+			case INT -> 0x1404;
+			case UINT -> 0x1405;
+			case BOOL -> 0x8B56;
+			case VEC2, VEC3, VEC4 -> 0x8B50 + rows - 2;
+			case IVEC2, IVEC3, IVEC4 -> 0x8B53 + rows - 2;
+			case UVEC2, UVEC3, UVEC4 -> 0x8DC6 + rows - 2;
+			case MAT2, MAT3, MAT4 -> 0x8B5A + rows - 2;
+		};
+	}
+
 	/** std140 base alignment in bytes; matrices and arrays align their columns to 16. */
 	public int alignment(boolean array) {
 		if (array || columns > 1) return 16;

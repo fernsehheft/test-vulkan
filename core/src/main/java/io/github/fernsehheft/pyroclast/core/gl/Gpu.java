@@ -29,6 +29,10 @@ public final class Gpu {
 	private static long streamBuffer;
 	private static long streamOffset;
 
+	/** Ends whatever the owner of the command buffer has open; see {@link VkGl#setExternalScope}. */
+	private static Runnable externalScope;
+	private static boolean entered;
+
 	private Gpu() {}
 
 	static void init(long window, Path cacheDirectory) {
@@ -38,6 +42,26 @@ public final class Gpu {
 		swapchain = new Swapchain(context, commands);
 		shaders = new ShaderCompiler(context, cacheDirectory.resolve("shaders"));
 		pipelineCache = new PipelineCache(context, cacheDirectory.resolve("pipelines.bin"));
+	}
+
+	/** Uses objects that belong to someone else, who also presents the frames. */
+	public static void attach(VulkanContext context, Commands commands, ShaderCompiler shaders, PipelineCache pipelineCache) {
+		Gpu.context = context;
+		Gpu.commands = commands;
+		Gpu.shaders = shaders;
+		Gpu.pipelineCache = pipelineCache;
+	}
+
+	static void setExternalScope(Runnable enter) {
+		externalScope = enter;
+	}
+
+	static void suspend() {
+		if (context == null) return;
+		GlFramebuffer.flushAllClears();
+		RenderPasses.end();
+		Draws.forgetState();
+		entered = false;
 	}
 
 	static void close() {
@@ -74,6 +98,10 @@ public final class Gpu {
 
 	/** Commands of the frame, in draw order. */
 	static VkCommandBuffer mainCmd() {
+		if (!entered) {
+			entered = true;
+			if (externalScope != null) externalScope.run();
+		}
 		return commands.cmd();
 	}
 

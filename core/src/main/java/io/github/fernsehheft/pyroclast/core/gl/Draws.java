@@ -15,7 +15,8 @@ import org.lwjgl.vulkan.VkWriteDescriptorSet;
 
 /** Turns the current OpenGL state into Vulkan commands before a draw, skipping whatever has not changed. */
 final class Draws {
-	private static final int MAX_SAMPLERS = 16;
+	static final int MAX_SAMPLERS = 20;
+	static final int MAX_BLOCKS = 8;
 
 	// What the main command buffer of frame `frame` has bound.
 	private static long frame = -1;
@@ -36,6 +37,16 @@ final class Draws {
 	private static int depthBias;
 	private static float biasFactor;
 	private static float biasUnits;
+	private static int frontFace;
+	private static int discard;
+	private static int stencilTest;
+	private static final int[] stencil = new int[14];
+	private static final float[] blendColor = new float[4];
+	/** Uniform buffer, its version and the bound range per block. */
+	private static final GlBuffer[] blockBuffers = new GlBuffer[MAX_BLOCKS];
+	private static final int[] blockVersions = new int[MAX_BLOCKS];
+	private static final long[] blockOffsets = new long[MAX_BLOCKS];
+	private static final long[] blockSizes = new long[MAX_BLOCKS];
 	private static final int[] viewport = new int[4];
 	private static final int[] scissor = new int[4];
 	private static final long[] views = new long[MAX_SAMPLERS];
@@ -46,7 +57,8 @@ final class Draws {
 	private static final VkRect2D.Buffer scissorInfo = VkRect2D.calloc(1);
 	private static final LongBuffer oneHandle = memAllocLong(1);
 	private static final LongBuffer oneOffset = memAllocLong(1);
-	private static final VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(1 + MAX_SAMPLERS);
+	private static final VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(1 + MAX_SAMPLERS + MAX_BLOCKS);
+	private static final VkDescriptorBufferInfo.Buffer[] blockInfos = new VkDescriptorBufferInfo.Buffer[MAX_BLOCKS];
 	private static final VkDescriptorBufferInfo.Buffer uniformInfo = VkDescriptorBufferInfo.calloc(1);
 	private static final VkDescriptorImageInfo.Buffer[] imageInfos = new VkDescriptorImageInfo.Buffer[MAX_SAMPLERS];
 
@@ -55,15 +67,23 @@ final class Draws {
 
 	static {
 		for (int i = 0; i < MAX_SAMPLERS; i++) imageInfos[i] = VkDescriptorImageInfo.calloc(1);
+		for (int i = 0; i < MAX_BLOCKS; i++) blockInfos[i] = VkDescriptorBufferInfo.calloc(1);
 	}
 
 	private Draws() {}
+
+	/** Assumes nothing about the state of the command buffer, because someone else recorded into it. */
+	static void forgetState() {
+		frame = -1;
+	}
 
 	private static void startFrame() {
 		frame = Gpu.frame();
 		pipeline = pipelineLayout = vertexBuffer = indexBuffer = 0;
 		instanceOwner = null;
-		cullMode = topology = depthTest = depthWrite = compareOp = depthBias = -1;
+		stencil[0] = -1;
+		blendColor[0] = Float.NaN;
+		frontFace = discard = stencilTest = cullMode = topology = depthTest = depthWrite = compareOp = depthBias = -1;
 		biasFactor = biasUnits = Float.NaN;
 		viewport[2] = scissor[2] = -1;
 		if (defaults == null) {
@@ -79,7 +99,8 @@ final class Draws {
 			missingTexture.parameter(org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
 			int black = 0xFF000000;
 			try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
-				missingTexture.upload(0, 0, 0, 1, 1, 4, memAddress(stack.ints(black)), 1, 4);
+				missingTexture.upload(0, 0, 0, 1, 1, new PixelFormats.Pixels(org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE),
+					memAddress(stack.ints(black)), 4);
 			}
 		}
 		oneHandle.put(0, defaults.handle);
@@ -97,7 +118,9 @@ final class Draws {
 	static boolean prepare(VertexLayout layout, int mode, boolean bindInstance) {
 		GlProgram program = VkGl.State.program();
 		GlFramebuffer framebuffer = VkGl.State.framebuffer();
-		if (program == null || !program.linked || !framebuffer.complete()) return false;
+		if (program == null || !program.linked || program.fragmentModule == 0 || !framebuffer.complete() || VkGl.State.rasterizerDiscard()) return false;
+		// Fetching a uniform buffer that only the GPU has would end the frame, so it comes first.
+		fetchBlocks(program);
 		if (frame != Gpu.frame()) startFrame();
 
 		// Layout transitions must be recorded before the render pass opens.
@@ -107,9 +130,10 @@ final class Draws {
 
 		VkCommandBuffer cmd = Gpu.mainCmd();
 		int newTopology = Pipelines.topology(mode);
-		bindPipeline(cmd, program, framebuffer, layout, Pipelines.topologyClass(newTopology));
+		bindPipeline(cmd, program, layout, Pipelines.topologyClass(newTopology), framebuffer.colorFormats(), framebuffer.outputs,
+			framebuffer.depth == null ? VK_FORMAT_UNDEFINED : framebuffer.depth.format);
 		if (topology != newTopology) vkCmdSetPrimitiveTopology(cmd, topology = newTopology);
-		setDynamicState(cmd, framebuffer);
+		setDynamicState(cmd, framebuffer.depth != null && framebuffer.depth.hasStencil(), false);
 		if (!setViewport(cmd, framebuffer)) return false;
 		pushDescriptors(cmd, program, framebuffer);
 
@@ -123,33 +147,62 @@ final class Draws {
 		return true;
 	}
 
+	/**
+	 * Opens a render pass for a draw that only writes vertex shader outputs to buffers.
+	 *
+	 * @return false when the draw can have no effect
+	 */
+	static boolean prepareFeedback(VertexLayout layout, int mode) {
+		GlProgram program = VkGl.State.program();
+		if (program == null || !program.linked || program.feedbackStrides.length == 0) return false;
+		fetchBlocks(program);
+		if (frame != Gpu.frame()) startFrame();
+		for (int i = 0; i < program.samplerUnits.length; i++) texture(program, null, i).useAsSampled();
+		RenderPasses.end();
+		VkCommandBuffer cmd = Gpu.mainCmd();
+		GlBuffer.barrier(cmd);
+		RenderPasses.beginEmpty(cmd);
+		int newTopology = Pipelines.topology(mode);
+		bindPipeline(cmd, program, layout, Pipelines.topologyClass(newTopology), 0, 0, VK_FORMAT_UNDEFINED);
+		if (topology != newTopology) vkCmdSetPrimitiveTopology(cmd, topology = newTopology);
+		setDynamicState(cmd, false, true);
+		pushDescriptors(cmd, program, null);
+		return true;
+	}
+
+	private static void fetchBlocks(GlProgram program) {
+		for (int point : program.blockPoints) {
+			GlBuffer buffer = VkGl.State.uniformBuffer(point);
+			if (buffer != null) buffer.host();
+		}
+	}
+
 	private static GlTexture texture(GlProgram program, GlFramebuffer framebuffer, int sampler) {
 		GlTexture texture = VkGl.State.texture(program.samplerUnits[sampler]);
 		// Sampling the image being rendered to is undefined in OpenGL and forbidden in Vulkan.
-		if (texture == null || texture.image == null || texture == framebuffer.color || texture == framebuffer.depth) return missingTexture;
+		if (texture == null || texture.image == null || framebuffer != null && framebuffer.uses(texture)) return missingTexture;
 		return texture;
 	}
 
-	private static void bindPipeline(VkCommandBuffer cmd, GlProgram program, GlFramebuffer framebuffer, VertexLayout layout, int topologyClass) {
-		int colorFormat = framebuffer.color == null ? VK_FORMAT_UNDEFINED : framebuffer.color.format;
-		boolean depth = framebuffer.depth != null;
+	private static void bindPipeline(VkCommandBuffer cmd, GlProgram program, VertexLayout layout, int topologyClass, long colorFormats, int outputs,
+									 int depthFormat) {
 		long blend = VkGl.State.blendKey();
 		int colorMask = VkGl.State.colorMask();
 		int logicOp = VkGl.State.logicOp();
 		boolean lines = VkGl.State.wireframe();
 		Pipelines.Key k = key;
 		if (pipeline != 0 && k.program() == program.name && k.layout() == layout.id && k.topologyClass() == topologyClass
-			&& k.colorFormat() == colorFormat && k.depth() == depth && k.blend() == blend && k.colorMask() == colorMask
+			&& k.colorFormats() == colorFormats && k.outputs() == outputs && k.depthFormat() == depthFormat && k.blend() == blend && k.colorMask() == colorMask
 			&& k.logicOp() == logicOp && k.lines() == lines && pipelineLayout == program.pipelineLayout) {
 			return;
 		}
-		key = new Pipelines.Key(program.name, layout.id, topologyClass, colorFormat, depth, blend, colorMask, logicOp, lines);
+		key = new Pipelines.Key(program.name, layout.id, topologyClass, colorFormats, outputs, depthFormat, blend, colorMask, logicOp, lines);
 		long next = Pipelines.get(key, program, layout);
 		if (next != pipeline) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline = next);
 	}
 
-	private static void setDynamicState(VkCommandBuffer cmd, GlFramebuffer framebuffer) {
-		int cull = VkGl.State.cull() ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+	private static void setDynamicState(VkCommandBuffer cmd, boolean hasStencil, boolean discardAll) {
+		int cull = VkGl.State.cullMode();
 		if (cullMode != cull) vkCmdSetCullMode(cmd, cullMode = cull);
 		int test = VkGl.State.depthTest() ? 1 : 0;
 		if (depthTest != test) vkCmdSetDepthTestEnable(cmd, (depthTest = test) != 0);
@@ -165,6 +218,31 @@ final class Draws {
 			biasFactor = factor;
 			biasUnits = units;
 			vkCmdSetDepthBias(cmd, units, 0, factor);
+		}
+		// Images are bottom-up like in OpenGL, which mirrors the winding Vulkan sees.
+		int front = VkGl.State.frontFaceClockwise() ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+		if (frontFace != front) vkCmdSetFrontFace(cmd, frontFace = front);
+		int newDiscard = discardAll ? 1 : 0;
+		if (discard != newDiscard) vkCmdSetRasterizerDiscardEnable(cmd, (discard = newDiscard) != 0);
+		float[] color = VkGl.State.blendColor();
+		if (!java.util.Arrays.equals(color, blendColor)) {
+			System.arraycopy(color, 0, blendColor, 0, 4);
+			vkCmdSetBlendConstants(cmd, color);
+		}
+		int newStencil = hasStencil && VkGl.State.stencilTest() ? 1 : 0;
+		if (stencilTest != newStencil) vkCmdSetStencilTestEnable(cmd, (stencilTest = newStencil) != 0);
+		int[] s = VkGl.State.stencil();
+		if (stencil[0] == -1 || newStencil != 0 && !java.util.Arrays.equals(s, stencil)) {
+			System.arraycopy(s, 0, stencil, 0, s.length);
+			for (int i = 0; i < 2; i++) {
+				int face = i == 0 ? VK_STENCIL_FACE_FRONT_BIT : VK_STENCIL_FACE_BACK_BIT;
+				int at = 7 * i;
+				vkCmdSetStencilOp(cmd, face, Pipelines.stencilOp(s[at]), Pipelines.stencilOp(s[at + 2]), Pipelines.stencilOp(s[at + 1]),
+					Pipelines.compareOp(s[at + 3]));
+				vkCmdSetStencilReference(cmd, face, s[at + 4]);
+				vkCmdSetStencilCompareMask(cmd, face, s[at + 5]);
+				vkCmdSetStencilWriteMask(cmd, face, s[at + 6]);
+			}
 		}
 	}
 
@@ -223,11 +301,45 @@ final class Draws {
 			writes.get(count++).sType$Default().dstBinding(GlslTranslator.FIRST_SAMPLER_BINDING + i)
 				.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pBufferInfo(null).pImageInfo(imageInfos[i]).descriptorCount(1);
 		}
+		for (int i = 0; i < program.blocks.size(); i++) {
+			GlslTranslator.Block block = program.blocks.get(i);
+			int point = program.blockPoints[i];
+			GlBuffer buffer = VkGl.State.uniformBuffer(point);
+			int version = buffer == null ? 0 : buffer.version;
+			long from = VkGl.State.uniformOffset(point);
+			long size = VkGl.State.uniformSize(point);
+			if (!all && blockBuffers[i] == buffer && blockVersions[i] == version && blockOffsets[i] == from && blockSizes[i] == size) continue;
+			blockBuffers[i] = buffer;
+			blockVersions[i] = version;
+			blockOffsets[i] = from;
+			blockSizes[i] = size;
+			long available = buffer == null ? 0 : Math.max(0, Math.min(size, buffer.size - from));
+			long bound = Math.max(16, Math.max(available, block.size()));
+			long target = Gpu.stream(bound, Gpu.context().uniformAlignment);
+			long streamBuffer = Gpu.streamBuffer();
+			long streamOffset = Gpu.streamOffset();
+			if (available > 0) memCopy(buffer.host() + from, target, available);
+			memSet(target + available, 0, bound - available);
+			blockInfos[i].get(0).set(streamBuffer, streamOffset, bound);
+			writes.get(count++).sType$Default().dstBinding(block.binding()).descriptorCount(1)
+				.descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(blockInfos[i]).pImageInfo(null);
+		}
 		if (count > 0) {
 			writes.limit(count);
 			KHRPushDescriptor.vkCmdPushDescriptorSetKHR(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program.pipelineLayout, 0, writes);
 			writes.clear();
 		}
+	}
+
+	/** @param index of the vertex buffer in the layout */
+	static void bindVertices(int index, long buffer, long offset) {
+		if (index == 0) {
+			bindVertices(buffer, offset);
+			return;
+		}
+		oneHandle.put(0, buffer);
+		oneOffset.put(0, offset);
+		vkCmdBindVertexBuffers(Gpu.mainCmd(), Pipelines.binding(index), oneHandle, oneOffset);
 	}
 
 	static void bindVertices(long buffer, long offset) {
