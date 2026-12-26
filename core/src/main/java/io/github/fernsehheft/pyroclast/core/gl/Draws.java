@@ -20,6 +20,7 @@ final class Draws {
 
 	// What the main command buffer of frame `frame` has bound.
 	private static long frame = -1;
+	private static long packFrame = -1;
 	private static long pipeline;
 	private static long pipelineLayout;
 	private static Pipelines.Key key;
@@ -68,6 +69,8 @@ final class Draws {
 
 	private static VulkanBuffer defaults;
 	private static GlTexture missingTexture;
+	/** The shader pack that the current draw belongs to, or null. */
+	private static GlPackSession pack;
 
 	static {
 		for (int i = 0; i < MAX_SAMPLERS; i++) imageInfos[i] = VkDescriptorImageInfo.calloc(1);
@@ -126,6 +129,15 @@ final class Draws {
 		if (program == null || !program.linked || program.fragmentModule == 0 || !framebuffer.complete() || VkGl.State.rasterizerDiscard()) return false;
 		// Fetching a uniform buffer that only the GPU has would end the frame, so it comes first.
 		fetchBlocks(program);
+		pack = GlPackSession.of(framebuffer);
+		if (pack != null) {
+			if (!pack.prepare(program, layout, mode, !bindInstance)) return false;
+			// The pack changes what is bound, so only the index buffer is remembered until something else is drawn.
+			if (packFrame != Gpu.frame()) indexBuffer = 0;
+			packFrame = Gpu.frame();
+			frame = -1;
+			return true;
+		}
 		if (frame != Gpu.frame()) startFrame();
 
 		// Layout transitions must be recorded before the render pass opens.
@@ -160,6 +172,7 @@ final class Draws {
 	static boolean prepareFeedback(VertexLayout layout, int mode) {
 		GlProgram program = VkGl.State.program();
 		if (program == null || !program.linked || program.feedbackStrides.length == 0) return false;
+		pack = null;
 		fetchBlocks(program);
 		if (frame != Gpu.frame()) startFrame();
 		for (int i = 0; i < program.samplerUnits.length; i++) readyTexture(program, null, i);
@@ -366,6 +379,7 @@ final class Draws {
 
 	/** @param index of the vertex buffer in the layout */
 	static void bindVertices(int index, long buffer, long offset) {
+		if (index > 0 && pack != null) return;
 		if (index == 0) {
 			bindVertices(buffer, offset);
 			return;
@@ -376,6 +390,10 @@ final class Draws {
 	}
 
 	static void bindVertices(long buffer, long offset) {
+		if (pack != null) {
+			pack.bind(VkGl.State.program(), buffer, offset);
+			return;
+		}
 		if (vertexBuffer == buffer && vertexOffset == offset) return;
 		vertexBuffer = buffer;
 		vertexOffset = offset;
@@ -385,6 +403,10 @@ final class Draws {
 	}
 
 	static void bindInstances(long buffer, long offset) {
+		if (pack != null) {
+			pack.offsets(buffer, offset);
+			return;
+		}
 		instanceOwner = null;
 		oneHandle.put(0, buffer);
 		oneOffset.put(0, offset);

@@ -34,7 +34,8 @@ final class VulkanConst {
 
     static int bufferUsage(int usage) {
         int result = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        if ((usage & GpuBuffer.USAGE_VERTEX) != 0) result |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        // Programs of shader packs look at whole quads.
+        if ((usage & GpuBuffer.USAGE_VERTEX) != 0) result |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         if ((usage & GpuBuffer.USAGE_INDEX) != 0) result |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
         if ((usage & GpuBuffer.USAGE_UNIFORM) != 0) result |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
         if ((usage & GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER) != 0) result |= VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;

@@ -458,10 +458,13 @@ public final class PackRenderer {
 
     /** Ends rendering, for example because the game wants to copy something. The next {@link #use} continues. */
     public void endScope() {
-        if (scope == null) return;
-        vkCmdEndRendering(cmd);
-        scope = null;
-        settled.clear();
+        if (scope != null) {
+            vkCmdEndRendering(cmd);
+            scope = null;
+            settled.clear();
+        }
+        // The game may have submitted its work since the last call.
+        cmd = commands.cmd();
     }
 
     /** @param attachments color images, null where the program's output goes nowhere */
@@ -502,6 +505,15 @@ public final class PackRenderer {
         return phase != Phase.PASSES;
     }
 
+    /** The command buffer that {@link #use} recorded to. */
+    public VkCommandBuffer cmd() {
+        return cmd;
+    }
+
+    public PackProperties properties() {
+        return properties;
+    }
+
     public boolean isShadow() {
         return phase == Phase.SHADOW;
     }
@@ -522,6 +534,7 @@ public final class PackRenderer {
         wanted.add(depth);
         if (scope != null && (!scope.equals(wanted) || !settled.contains(program) && (program.writesStorage || !isSettled(program)))) endScope();
         if (scope == null) {
+            cmd = commands.cmd();
             settle(program);
             int w = shadow ? shadowSize() : width;
             int h = shadow ? shadowSize() : height;
@@ -647,6 +660,7 @@ public final class PackRenderer {
     }
 
     public void beginGeometry() {
+        endScope();
         run("prepare");
         phase = Phase.GEOMETRY;
     }

@@ -5,6 +5,7 @@ import static org.lwjgl.opengl.GL14.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 import io.github.fernsehheft.pyroclast.core.VulkanException;
+import io.github.fernsehheft.pyroclast.core.shaderpack.GpuProgram;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
@@ -97,6 +98,11 @@ final class Pipelines {
 	static long packBlend(int equation, int alphaEquation, int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
 		return 1 | (long) blendOp(equation) << 1 | (long) factor(srcRgb) << 8 | (long) factor(dstRgb) << 16
 			| (long) factor(srcAlpha) << 24 | (long) factor(dstAlpha) << 32 | (long) blendOp(alphaEquation) << 40;
+	}
+
+	/** The factors in a packed value. Programs of shader packs always add. */
+	static GpuProgram.Blend unpackBlend(long blend) {
+		return new GpuProgram.Blend((int) (blend >> 8) & 255, (int) (blend >> 16) & 255, (int) (blend >> 24) & 255, (int) (blend >> 32) & 255);
 	}
 
 	private static int blendOp(int equation) {

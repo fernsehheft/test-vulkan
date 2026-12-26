@@ -64,7 +64,7 @@ public final class IndirectBatch {
 		VertexLayout layout = VkGl.vertexLayout(vertexArray);
 		if (!Draws.prepare(layout, GL_TRIANGLES, false)) return;
 		int size = meshes.size;
-		long position = Gpu.stream((long) size * Pipelines.INSTANCE_STRIDE, 4);
+		long position = Gpu.stream((long) size * Pipelines.INSTANCE_STRIDE, Math.max(4, Gpu.context().storageAlignment));
 		Draws.bindInstances(Gpu.streamBuffer(), Gpu.streamOffset());
 		long command = Gpu.stream((long) size * COMMAND_SIZE, 4);
 		long commandBuffer = Gpu.streamBuffer();

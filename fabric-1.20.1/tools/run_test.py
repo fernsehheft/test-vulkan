@@ -38,6 +38,7 @@ def main():
     p.add_argument("--debug", action="store_true", help="enable the Vulkan validation layer if installed")
     p.add_argument("--java", default="java", help="Java 17 or newer")
     p.add_argument("--jvm", action="append", default=[], help="extra JVM argument")
+    p.add_argument("--shaderpack", help="name of a pack in run-test/<renderer>/shaderpacks")
     a = p.parse_args()
 
     if free_commit_gb() < 5:
@@ -50,6 +51,10 @@ def main():
     for old in out.iterdir():
         old.unlink()
     (run / "options.txt").write_text("".join(f"{k}:{v}\n" for k, v in OPTIONS.items()))
+
+    config = run / "config" / "pyroclast-shaders.properties"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text(f"shaderPack={a.shaderpack or ''}\nenabled={str(bool(a.shaderpack)).lower()}\n")
 
     generated = shlex.split((MODULE / "build" / "test-client.args").read_text(encoding="utf-8").replace("\\\\", "/"))
     args = [x for x in generated if not x.startswith("@")]

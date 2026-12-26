@@ -1,7 +1,20 @@
 package io.github.fernsehheft.pyroclast.mc1201.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
+import io.github.fernsehheft.pyroclast.mc1201.shaders.BlockIdConsumer;
+import io.github.fernsehheft.pyroclast.mc1201.shaders.BlockIds;
+import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -9,6 +22,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** The finished mesh of a section becomes the current one, on a worker thread. */
 @Mixin(targets = "net.minecraft.client.renderer.chunk.ChunkRenderDispatcher$RenderChunk$RebuildTask")
 abstract class RebuildTaskMixin {
+	@WrapOperation(method = "compile", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderLiquid(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V"))
+	private void pyroclast$markLiquid(BlockRenderDispatcher renderer, BlockPos pos, BlockAndTintGetter level, VertexConsumer buffer, BlockState state,
+			FluidState fluid, Operation<Void> original) {
+		// Water in a block such as seagrass still counts as water.
+		if (buffer instanceof BlockIdConsumer ids) ids.pyroclast$setLightBits(BlockIds.lightBits(fluid.createLegacyBlock()));
+		original.call(renderer, pos, level, buffer, state, fluid);
+		pyroclast$unmark(buffer);
+	}
+
+	@WrapOperation(method = "compile", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderBatched(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;ZLnet/minecraft/util/RandomSource;)V"))
+	private void pyroclast$markBlock(BlockRenderDispatcher renderer, BlockState state, BlockPos pos, BlockAndTintGetter level, PoseStack pose,
+			VertexConsumer buffer, boolean cull, RandomSource random, Operation<Void> original) {
+		if (buffer instanceof BlockIdConsumer ids) ids.pyroclast$setLightBits(BlockIds.lightBits(state));
+		original.call(renderer, state, pos, level, pose, buffer, cull, random);
+		pyroclast$unmark(buffer);
+	}
+
+	/** The buffers are used for other things too. */
+	@Unique
+	private static void pyroclast$unmark(VertexConsumer buffer) {
+		if (buffer instanceof BlockIdConsumer ids) ids.pyroclast$setLightBits(0);
+	}
+
 	@Inject(method = "method_23619", at = @At(value = "INVOKE",
 		target = "Ljava/util/concurrent/atomic/AtomicReference;set(Ljava/lang/Object;)V", shift = At.Shift.AFTER, remap = false))
 	private void pyroclast$compiled(CallbackInfoReturnable<?> cir) {

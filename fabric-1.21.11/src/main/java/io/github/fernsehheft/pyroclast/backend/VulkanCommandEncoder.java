@@ -102,6 +102,11 @@ final class VulkanCommandEncoder implements CommandEncoder {
         requireOutsidePass();
         requireTarget(color.texture(), color.isClosed());
         if (depth != null) requireTarget(depth.texture(), depth.isClosed());
+        if (device.packs != null && device.packs.captures(color, depth)) {
+            leaveScope();
+            inPass = true;
+            return new VulkanRenderPass(device, this, color.getWidth(0), color.getHeight(0), device.packs);
+        }
         beginRendering((VulkanTexture) color.texture(), color.baseMipLevel(), clearColor,
                 depth == null ? null : (VulkanTexture) depth.texture(), depth == null ? 0 : depth.baseMipLevel(),
                 depth == null ? OptionalDouble.empty() : clearDepth);
@@ -110,7 +115,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
         passColorMip = colorMip;
         passDepth = depthTarget;
         passDepthMip = depthMip;
-        return new VulkanRenderPass(device, this, color.getWidth(0), color.getHeight(0));
+        return new VulkanRenderPass(device, this, color.getWidth(0), color.getHeight(0), null);
     }
 
     private static void requireTarget(GpuTexture texture, boolean viewClosed) {
@@ -217,7 +222,22 @@ final class VulkanCommandEncoder implements CommandEncoder {
         return true;
     }
 
+    /** Makes everything ready for a shader pack to draw or to read. Its own rendering goes on if nothing is waiting. */
+    void leaveScope() {
+        if (!rendering && unsettled.isEmpty() && !bufferWritesPending) return;
+        endRendering();
+        settle(null, null);
+        flushBufferWrites();
+    }
+
+    /** A shader pack drew to this texture. */
+    void changedOutside(VulkanTexture texture) {
+        markWritten(texture);
+        invalidateState();
+    }
+
     void endRendering() {
+        if (device.packs != null) device.packs.endScope();
         if (!rendering) return;
         vkCmdEndRendering(commands.cmd());
         rendering = false;

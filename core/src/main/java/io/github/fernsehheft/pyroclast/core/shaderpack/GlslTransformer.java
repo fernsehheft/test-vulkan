@@ -126,7 +126,8 @@ public final class GlslTransformer {
             case UNIFORM -> Kind.UNIFORM_BUFFER;
             case STORAGE -> Kind.STORAGE_BUFFER;
             case TEXEL -> Kind.TEXEL_BUFFER;
-        }, "");
+            case TEXTURE -> Kind.SAMPLER;
+        }, buffer.kind() == Glue.BufferKind.TEXTURE ? "sampler2D" : "");
     }
 
     private int resource(String name, Kind kind, String type) {

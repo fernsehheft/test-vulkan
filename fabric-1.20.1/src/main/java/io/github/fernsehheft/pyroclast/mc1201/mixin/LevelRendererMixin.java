@@ -2,17 +2,41 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import io.github.fernsehheft.pyroclast.core.gl.GlPackSession;
+import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
+import io.github.fernsehheft.pyroclast.mc1201.shaders.HandRenderer;
+import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectListIterator;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Camera;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ViewArea;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
+import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -22,6 +46,29 @@ abstract class LevelRendererMixin {
 	@Shadow
 	@Final
 	private ObjectArrayList<LevelRenderer.RenderChunkInfo> renderChunksInFrustum;
+	@Shadow
+	private ViewArea viewArea;
+	@Shadow
+	private ClientLevel level;
+	@Shadow
+	@Final
+	private RenderBuffers renderBuffers;
+	@Shadow
+	@Final
+	private BlockEntityRenderDispatcher blockEntityRenderDispatcher;
+
+	@Shadow
+	public abstract void graphicsChanged();
+
+	@Shadow
+	private void renderChunkLayer(RenderType type, PoseStack pose, double x, double y, double z, Matrix4f projection) {
+		throw new AssertionError();
+	}
+
+	@Shadow
+	private void renderEntity(Entity entity, double x, double y, double z, float partialTick, PoseStack pose, MultiBufferSource buffers) {
+		throw new AssertionError();
+	}
 
 	/** Leaves the game's own loop, which draws one section at a time, with nothing to do. */
 	@WrapOperation(method = "renderChunkLayer", at = @At(value = "INVOKE",
@@ -35,6 +82,118 @@ abstract class LevelRendererMixin {
 		target = "Lnet/minecraft/client/renderer/ShaderInstance;apply()V", shift = At.Shift.AFTER))
 	private void pyroclast$drawLayer(RenderType type, PoseStack pose, double x, double y, double z, Matrix4f projection, CallbackInfo ci) {
 		TerrainRenderer.drawLayer(renderChunksInFrustum, type, x, y, z);
+	}
+
+	@Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V", shift = At.Shift.AFTER, remap = false))
+	private void pyroclast$beginPack(PoseStack pose, float partialTick, long limit, boolean outline, Camera camera, GameRenderer renderer, LightTexture light,
+			Matrix4f projection, CallbackInfo ci) {
+		if (!Shaders.isActive()) return;
+		float[] fog = {FogRenderer.fogRed, FogRenderer.fogGreen, FogRenderer.fogBlue};
+		Shaders.begin(camera, partialTick, pose.last().pose(), projection, fog, session -> pyroclast$drawShadow(session, camera.getPosition(), partialTick));
+	}
+
+	@Unique
+	private void pyroclast$drawShadow(GlPackSession session, Vec3 eye, float partialTick) {
+		UniformValues values = session.values;
+		Matrix4f projection = RenderSystem.getProjectionMatrix();
+		VertexSorting sorting = RenderSystem.getVertexSorting();
+		Matrix4f shadowProjection = new Matrix4f(values.shadowProjection);
+		PoseStack pose = new PoseStack();
+		pose.last().pose().set(values.shadowModelView);
+		pose.last().normal().set(values.shadowModelView);
+		List<ChunkRenderDispatcher.RenderChunk> near = pyroclast$inShadow(values, session.step().shadowDistance(), eye);
+		RenderSystem.setProjectionMatrix(shadowProjection, VertexSorting.ORTHOGRAPHIC_Z);
+		TerrainRenderer.drawInstead(near);
+		try {
+			renderChunkLayer(RenderType.solid(), pose, eye.x, eye.y, eye.z, shadowProjection);
+			renderChunkLayer(RenderType.cutoutMipped(), pose, eye.x, eye.y, eye.z, shadowProjection);
+			renderChunkLayer(RenderType.cutout(), pose, eye.x, eye.y, eye.z, shadowProjection);
+			if (session.pack.properties().flag("shadowEntities", true)) pyroclast$drawEntities(near, pose, eye, partialTick, session.step().shadowDistance());
+			session.step().splitShadow();
+			renderChunkLayer(RenderType.translucent(), pose, eye.x, eye.y, eye.z, shadowProjection);
+		} finally {
+			TerrainRenderer.drawInstead(null);
+			RenderSystem.setProjectionMatrix(projection, sorting);
+		}
+	}
+
+	@Unique
+	private List<ChunkRenderDispatcher.RenderChunk> pyroclast$inShadow(UniformValues values, float distance, Vec3 eye) {
+		List<ChunkRenderDispatcher.RenderChunk> result = new ArrayList<>();
+		if (viewArea == null) return result;
+		Matrix4f toMap = new Matrix4f(values.shadowProjection).mul(values.shadowModelView);
+		// Half the diagonal of a section in units of the map.
+		float margin = 13.9f / distance;
+		Vector4f p = new Vector4f();
+		for (ChunkRenderDispatcher.RenderChunk section : viewArea.chunks) {
+			if (section.getCompiledChunk().hasNoRenderableLayers()) continue;
+			BlockPos origin = section.getOrigin();
+			toMap.transform(p.set((float) (origin.getX() + 8 - eye.x), (float) (origin.getY() + 8 - eye.y), (float) (origin.getZ() + 8 - eye.z), 1));
+			if (Math.abs(p.x) <= 1 + margin && Math.abs(p.y) <= 1 + margin) result.add(section);
+		}
+		return result;
+	}
+
+	@Unique
+	private void pyroclast$drawEntities(List<ChunkRenderDispatcher.RenderChunk> sections, PoseStack pose, Vec3 eye, float partialTick, float distance) {
+		MultiBufferSource.BufferSource buffers = renderBuffers.bufferSource();
+		for (Entity entity : level.entitiesForRendering()) {
+			if (entity.isSpectator() || entity.position().distanceToSqr(eye) > distance * distance) continue;
+			renderEntity(entity, eye.x, eye.y, eye.z, partialTick, pose, buffers);
+		}
+		for (ChunkRenderDispatcher.RenderChunk section : sections) {
+			for (BlockEntity entity : section.getCompiledChunk().getRenderableBlockEntities()) {
+				BlockPos pos = entity.getBlockPos();
+				pose.pushPose();
+				pose.translate(pos.getX() - eye.x, pos.getY() - eye.y, pos.getZ() - eye.z);
+				blockEntityRenderDispatcher.render(entity, partialTick, pose, buffers);
+				pose.popPose();
+			}
+		}
+		buffers.endBatch();
+	}
+
+	/** Everything opaque is drawn when the game comes to the translucent blocks. */
+	@Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderType;translucent()Lnet/minecraft/client/renderer/RenderType;"))
+	private void pyroclast$beforeTranslucent(PoseStack pose, float partialTick, long limit, boolean outline, Camera camera, GameRenderer renderer, LightTexture light,
+			Matrix4f projection, CallbackInfo ci) {
+		if (Shaders.isDrawing()) Shaders.beforeTranslucent(() -> ((HandRenderer) renderer).pyroclast$drawHand(camera, partialTick));
+	}
+
+	@Inject(method = "renderLevel", at = @At("TAIL"))
+	private void pyroclast$finishPack(CallbackInfo ci) {
+		Shaders.finish();
+	}
+
+	@Inject(method = "renderSky", at = @At("HEAD"))
+	private void pyroclast$sky(CallbackInfo ci) {
+		Shaders.stage = Shaders.Stage.SKY;
+	}
+
+	@Inject(method = "renderClouds", at = @At("HEAD"))
+	private void pyroclast$clouds(CallbackInfo ci) {
+		Shaders.stage = Shaders.Stage.CLOUDS;
+	}
+
+	@Inject(method = "renderSnowAndRain", at = @At("HEAD"))
+	private void pyroclast$weather(CallbackInfo ci) {
+		Shaders.stage = Shaders.Stage.WEATHER;
+	}
+
+	@Inject(method = "renderWorldBorder", at = @At("HEAD"))
+	private void pyroclast$border(CallbackInfo ci) {
+		Shaders.stage = Shaders.Stage.BORDER;
+	}
+
+	@Inject(method = {"renderSky", "renderClouds", "renderSnowAndRain", "renderWorldBorder"}, at = @At("RETURN"))
+	private void pyroclast$world(CallbackInfo ci) {
+		Shaders.stage = Shaders.Stage.WORLD;
+	}
+
+	/** Packs draw to one target, not to those of the best graphics mode. */
+	@Inject(method = "allChanged", at = @At("HEAD"))
+	private void pyroclast$updateTargets(CallbackInfo ci) {
+		if (level != null) graphicsChanged();
 	}
 
 	@Inject(method = {"applyFrustum", "allChanged", "setLevel"}, at = @At("TAIL"))

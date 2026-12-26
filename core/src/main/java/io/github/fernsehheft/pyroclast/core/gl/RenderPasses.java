@@ -74,6 +74,12 @@ final class RenderPasses {
 	}
 
 	static void end() {
+		GlPackSession.endScope();
+		leave();
+	}
+
+	/** Ends rendering to a framebuffer, but not that of a shader pack. */
+	static void leave() {
 		if (active == null) return;
 		vkCmdEndRendering(Gpu.mainCmd());
 		active = null;

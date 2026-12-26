@@ -19,6 +19,10 @@ import net.minecraft.core.BlockPos;
  */
 public final class TerrainRenderer {
 	private static final Map<RenderType, Layer> LAYERS = new IdentityHashMap<>();
+	/** What throws shadows with a shader pack, for the whole surroundings. */
+	private static final Map<RenderType, Layer> SHADOW_LAYERS = new IdentityHashMap<>();
+	/** The sections to draw instead of the visible ones, or null. */
+	private static List<ChunkRenderDispatcher.RenderChunk> shadowSections;
 
 	/** Raised by any thread whenever the visible sections or their meshes change. */
 	private static volatile int version;
@@ -35,7 +39,19 @@ public final class TerrainRenderer {
 		version++;
 	}
 
+	/** Until this is called with null, layers consist of these sections. */
+	public static void drawInstead(List<ChunkRenderDispatcher.RenderChunk> sections) {
+		shadowSections = sections;
+		SHADOW_LAYERS.clear();
+	}
+
 	public static void drawLayer(List<LevelRenderer.RenderChunkInfo> sections, RenderType type, double x, double y, double z) {
+		if (shadowSections != null) {
+			Layer layer = SHADOW_LAYERS.computeIfAbsent(type, t -> new Layer());
+			for (ChunkRenderDispatcher.RenderChunk section : shadowSections) add(layer, section, type);
+			if (layer.meshes.size() > 0) IndirectBatch.draw(layer.vertexArray, layer.meshes, x, y, z);
+			return;
+		}
 		Layer layer = LAYERS.get(type);
 		// Read before collecting: a change during that causes another rebuild next frame.
 		int current = version;
@@ -53,15 +69,18 @@ public final class TerrainRenderer {
 		// The list is sorted front to back, which suits every layer but the translucent one.
 		boolean reverse = type == RenderType.translucent();
 		for (int i = 0; i < size; i++) {
-			ChunkRenderDispatcher.RenderChunk section = sections.get(reverse ? size - 1 - i : i).chunk;
-			if (section.getCompiledChunk().isEmpty(type)) continue;
-			VertexBuffer mesh = section.getBuffer(type);
-			if (mesh.getFormat() == null) continue;
-			layer.vertexArray = mesh.arrayObjectId;
-			RenderSystem.AutoStorageIndexBuffer shared = mesh.sequentialIndices;
-			BlockPos origin = section.getOrigin();
-			layer.meshes.add(mesh.vertexBufferId, shared != null ? shared.name : mesh.indexBufferId, mesh.getIndexType().bytes, mesh.indexCount,
-				origin.getX(), origin.getY(), origin.getZ());
+			add(layer, sections.get(reverse ? size - 1 - i : i).chunk, type);
 		}
+	}
+
+	private static void add(Layer layer, ChunkRenderDispatcher.RenderChunk section, RenderType type) {
+		if (section.getCompiledChunk().isEmpty(type)) return;
+		VertexBuffer mesh = section.getBuffer(type);
+		if (mesh.getFormat() == null) return;
+		layer.vertexArray = mesh.arrayObjectId;
+		RenderSystem.AutoStorageIndexBuffer shared = mesh.sequentialIndices;
+		BlockPos origin = section.getOrigin();
+		layer.meshes.add(mesh.vertexBufferId, shared != null ? shared.name : mesh.indexBufferId, mesh.getIndexType().bytes, mesh.indexCount,
+			origin.getX(), origin.getY(), origin.getZ());
 	}
 }

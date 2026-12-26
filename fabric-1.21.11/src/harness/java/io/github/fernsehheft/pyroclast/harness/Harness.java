@@ -2,6 +2,7 @@ package io.github.fernsehheft.pyroclast.harness;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sun.management.OperatingSystemMXBean;
+import io.github.fernsehheft.pyroclast.shaders.Shaders;
 import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -79,6 +80,8 @@ public final class Harness {
 
     private static void script(Minecraft mc) {
         pause(20);
+        String pack = System.getProperty("harness.shaderpack");
+        if (pack != null) run(() -> Shaders.select(pack, !pack.isEmpty()));
         if (MODE.contains("shots")) shot(mc, "title");
         run(() -> {
             if (mc.getLevelSource().levelExists(WORLD)) {

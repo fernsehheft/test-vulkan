@@ -20,7 +20,7 @@ import java.util.Map;
  */
 public record Glue(String name, String common, String vertex, List<Buffer> resources, String pulled, List<Buffer> pulledResources,
         Map<String, String> attributes, Map<String, String> uniforms, Map<String, String> vertexValues) {
-    public enum BufferKind { UNIFORM, STORAGE, TEXEL }
+    public enum BufferKind { UNIFORM, STORAGE, TEXEL, TEXTURE }
 
     public record Buffer(String name, BufferKind kind) {}
 

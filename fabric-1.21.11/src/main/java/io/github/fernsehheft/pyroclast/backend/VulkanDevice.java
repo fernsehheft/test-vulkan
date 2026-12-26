@@ -19,6 +19,10 @@ import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.*;
+import io.github.fernsehheft.pyroclast.core.shaderpack.ShaderPack;
+import io.github.fernsehheft.pyroclast.core.shaderpack.ShaderPackException;
+import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
+import java.util.function.Consumer;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,6 +72,8 @@ public final class VulkanDevice extends GlDevice {
     private final BufferArena vertexArena;
     private final BufferArena indexArena;
     final TerrainRenderer terrain;
+    /** The shader pack in use, or null. */
+    @Nullable PackSession packs;
     /**
      * Shader sources stay available to later pipelines, even if those are compiled with a source that lacks them. The
      * loading screen relies on this: its logo uses a shader that was only preloaded for another pipeline.
@@ -106,6 +112,45 @@ public final class VulkanDevice extends GlDevice {
     /** The renderer for sections, or null before the game has created its window. */
     public static @Nullable TerrainRenderer terrain() {
         return instance == null ? null : instance.terrain;
+    }
+
+    /** The shader pack in use, or null. */
+    public static @Nullable PackSession packs() {
+        return instance == null ? null : instance.packs;
+    }
+
+    /**
+     * Switches to another shader pack.
+     *
+     * @param pack      null for the game's own look
+     * @param dimension where the player is, or null outside of a world
+     * @throws ShaderPackException if the pack does not work; the game then draws without one
+     */
+    public static void usePack(@Nullable ShaderPack pack, @Nullable String dimension) {
+        usePack(pack, dimension, values -> {});
+    }
+
+    /** @param constants adds the names that expressions of the pack can use */
+    public static void usePack(@Nullable ShaderPack pack, @Nullable String dimension, Consumer<UniformValues> constants) {
+        VulkanDevice device = instance;
+        device.encoder.endRendering();
+        PackSession old = device.packs;
+        device.packs = null;
+        if (old != null) old.close();
+        if (pack == null) return;
+        PackSession session = new PackSession(device, pack);
+        constants.accept(session.values);
+        try {
+            if (dimension != null) session.prepare(dimension);
+        } catch (RuntimeException e) {
+            session.close();
+            throw e;
+        }
+        device.packs = session;
+    }
+
+    public static VulkanContext context() {
+        return instance.context;
     }
 
     public static void setVsync(boolean enabled) {

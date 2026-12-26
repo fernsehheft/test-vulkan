@@ -168,6 +168,12 @@ final class GlProgram {
 		}
 	}
 
+	/** The texture unit of a sampler, or -1 if there is none with this name. */
+	int samplerUnit(String sampler) {
+		for (int i = 0; i < samplers.size(); i++) if (samplers.get(i).name().equals(sampler)) return samplerUnits[i];
+		return -1;
+	}
+
 	int uniformCount() {
 		return uniforms.length + samplers.size();
 	}

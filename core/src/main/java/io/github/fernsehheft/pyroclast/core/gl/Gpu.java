@@ -84,6 +84,10 @@ public final class Gpu {
 		return context.device;
 	}
 
+	static Commands commands() {
+		return commands;
+	}
+
 	static ShaderCompiler shaders() {
 		return shaders;
 	}

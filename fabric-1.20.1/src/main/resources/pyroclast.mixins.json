@@ -5,15 +5,20 @@
   "plugin": "io.github.fernsehheft.pyroclast.mc1201.GlCallRedirector",
   "compatibilityLevel": "JAVA_17",
   "client": [
+    "BufferBuilderMixin",
     "BufferUploaderMixin",
     "ChunkRenderDispatcherMixin",
+    "GameRendererMixin",
     "GlCallersMixin",
     "GlDebugMixin",
     "LevelRendererMixin",
+    "MinecraftMixin",
     "RebuildTaskMixin",
     "RenderChunkMixin",
+    "RenderChunkRegionMixin",
     "RenderTargetMixin",
     "TimerQueryMixin",
+    "VideoSettingsScreenMixin",
     "WindowMixin"
   ],
   "injectors": { "defaultRequire": 1 }

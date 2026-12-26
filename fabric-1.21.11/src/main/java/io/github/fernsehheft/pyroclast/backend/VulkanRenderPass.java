@@ -13,6 +13,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
+import io.github.fernsehheft.pyroclast.core.shaderpack.GpuProgram;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -32,6 +33,8 @@ final class VulkanRenderPass implements RenderPass {
     private int interruptions;
     private final int width;
     private final int height;
+    /** The shader pack that draws this pass, if any. */
+    private final @Nullable PackSession pack;
     private final Map<String, GpuBufferSlice> uniforms = new HashMap<>();
     private final Map<String, Texture> textures = new HashMap<>();
     private @Nullable VulkanPipeline pipeline;
@@ -44,7 +47,7 @@ final class VulkanRenderPass implements RenderPass {
     private int debugGroups;
     private boolean closed;
 
-    VulkanRenderPass(VulkanDevice device, VulkanCommandEncoder encoder, int width, int height) {
+    VulkanRenderPass(VulkanDevice device, VulkanCommandEncoder encoder, int width, int height, @Nullable PackSession pack) {
         this.device = device;
         this.encoder = encoder;
         this.cmd = device.commands.cmd();
@@ -52,6 +55,7 @@ final class VulkanRenderPass implements RenderPass {
         this.interruptions = encoder.interruptions;
         this.width = width;
         this.height = height;
+        this.pack = pack;
     }
 
     private void requireOpen() {
@@ -154,15 +158,16 @@ final class VulkanRenderPass implements RenderPass {
                 // The first draw also binds everything the draws have in common.
                 if (uniformUploader != null) uniformUploader.accept(argument, uniforms::put);
                 resourcesDirty = true;
-                if (!prepare()) return;
+                if (pack == null && !prepare()) return;
                 first = false;
             } else if (uniformUploader != null) {
-                uniformUploader.accept(argument, uploader);
+                uniformUploader.accept(argument, pack == null ? uploader : uniforms::put);
             }
             indexBuffer = (VulkanGpuBuffer) (draw.indexBuffer() == null ? sharedIndices : draw.indexBuffer());
             VertexFormat.IndexType type = draw.indexType() == null ? sharedType : draw.indexType();
             indexType = type == null ? VertexFormat.IndexType.SHORT : type;
             vertexBuffer = (VulkanGpuBuffer) draw.vertexBuffer();
+            if (pack != null && !prepare()) return;
             if (!bindVertexBuffer() || !bindIndexBuffer()) continue;
             vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), 0, 0);
         }
@@ -182,7 +187,7 @@ final class VulkanRenderPass implements RenderPass {
             pipeline = batched;
             resourcesDirty = true;
         }
-        if (!prepare()) return;
+        if (pack != null ? !pack.bind(this, batched.info, true, vertices, 0) : !prepare()) return;
         bindVertices(vertices, 0);
         bindIndices(indices, indexOffset, indexType);
         if (device.context.multiDrawIndirect) {
@@ -197,6 +202,10 @@ final class VulkanRenderPass implements RenderPass {
     /** Binds pipeline, resources and scissor. Returns false if the pipeline cannot be used. */
     private boolean prepare() {
         if (pipeline == null) throw new IllegalStateException("Can't draw without a render pipeline");
+        if (pack != null) {
+            // Clouds have no vertex buffer, and nothing reads the vertices of formats without one.
+            return pack.bind(this, pipeline.info, false, vertexBuffer == null ? 0 : vertexBuffer.memory.handle, vertexBuffer == null ? 0 : vertexBuffer.base);
+        }
         if (!pipeline.isValid()) return false;
         encoder.resume();
         if (interruptions != encoder.interruptions) {
@@ -273,14 +282,22 @@ final class VulkanRenderPass implements RenderPass {
         }
     }
 
-    private GpuBufferSlice uniform(String name) {
+    /** A texture that the game has bound, or null. */
+    GpuProgram.@Nullable Sampled sampled(String name) {
+        Texture texture = textures.get(name);
+        if (texture == null) return null;
+        texture.view.texture.usedSerial = serial;
+        return new GpuProgram.Sampled(texture.view.handle, texture.sampler.handle, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+
+    GpuBufferSlice uniform(String name) {
         GpuBufferSlice slice = uniforms.get(name);
         if (slice == null) throw new IllegalStateException("Missing uniform " + name + " for pipeline " + pipeline.info.getLocation());
         if (((VulkanGpuBuffer) slice.buffer()).isGone()) throw new IllegalStateException("Uniform buffer " + name + " is already closed");
         return slice;
     }
 
-    private VkDescriptorBufferInfo.Buffer bufferInfo(MemoryStack stack, GpuBufferSlice slice) {
+    VkDescriptorBufferInfo.Buffer bufferInfo(MemoryStack stack, GpuBufferSlice slice) {
         VulkanGpuBuffer buffer = (VulkanGpuBuffer) slice.buffer();
         buffer.usedSerial = serial;
         return VkDescriptorBufferInfo.malloc(1, stack).buffer(buffer.memory.handle).offset(buffer.base + slice.offset()).range(slice.length());
