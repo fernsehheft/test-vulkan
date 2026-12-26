@@ -15,7 +15,20 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-vma:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-shaderc:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-opengl:$lwjgl"
     compileOnly 'org.slf4j:slf4j-api:2.0.1'
+
+    // The tests run with the LWJGL version of either game.
+    def tested = findProperty('testLwjgl') ?: lwjgl
+    testImplementation "org.lwjgl:lwjgl-opengl:$tested"
+    ['lwjgl', 'lwjgl-opengl'].each { lib ->
+        ['natives-windows', 'natives-linux'].each { os -> testRuntimeOnly "org.lwjgl:$lib:$tested:$os" }
+    }
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.1'
 }
 
 tasks.withType(JavaCompile).configureEach { options.release = 17 }
+
+test { useJUnitPlatform() }
