@@ -20,12 +20,14 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.*;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -35,6 +37,8 @@ import org.slf4j.LoggerFactory;
 
 /** The Vulkan implementation of the game's GPU interface. */
 public final class VulkanDevice implements GpuDevice {
+    private record ShaderKey(Identifier id, ShaderType type, ShaderDefines defines) {}
+
     static final Logger LOGGER = LoggerFactory.getLogger("Pyroclast");
     private static final int FRAMES_IN_FLIGHT = 2;
 
@@ -51,6 +55,11 @@ public final class VulkanDevice implements GpuDevice {
     private final Swapchain swapchain;
     private final ShaderSource shaderSource;
     private final Map<RenderPipeline, VulkanPipeline> pipelines = new IdentityHashMap<>();
+    /**
+     * Shader sources stay available to later pipelines, even if those are compiled with a source that lacks them. The
+     * loading screen relies on this: its logo uses a shader that was only preloaded for another pipeline.
+     */
+    private final Map<ShaderKey, String> shaderSources = new HashMap<>();
     private final long[] frameSerials = new long[FRAMES_IN_FLIGHT];
     private int frameIndex;
 
@@ -220,16 +229,22 @@ public final class VulkanDevice implements GpuDevice {
     }
 
     private String source(RenderPipeline pipeline, Identifier id, ShaderType type, ShaderSource source) {
+        ShaderKey key = new ShaderKey(id, type, pipeline.getShaderDefines());
+        String cached = shaderSources.get(key);
+        if (cached != null) return cached;
         String text = source.get(id, type);
         if (text == null) throw new VulkanException("Couldn't find source for " + type.getName() + " shader " + id);
-        return shaders.preprocess(GlslPreprocessor.injectDefines(text, pipeline.getShaderDefines()),
+        String processed = shaders.preprocess(GlslPreprocessor.injectDefines(text, pipeline.getShaderDefines()),
                 type == ShaderType.VERTEX ? ShaderCompiler.Stage.VERTEX : ShaderCompiler.Stage.FRAGMENT, id.toString());
+        shaderSources.put(key, processed);
+        return processed;
     }
 
     @Override
     public void clearPipelineCache() {
         List<VulkanPipeline> old = List.copyOf(pipelines.values());
         pipelines.clear();
+        shaderSources.clear();
         encoder.invalidateState();
         commands.defer(() -> old.forEach(VulkanPipeline::destroy));
     }
