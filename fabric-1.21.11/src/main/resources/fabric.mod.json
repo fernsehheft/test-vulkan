@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "pyroclast",
+  "version": "${version}",
+  "name": "Pyroclast",
+  "description": "Replaces Minecraft's OpenGL renderer with a Vulkan engine.",
+  "authors": ["fernsehheft"],
+  "contact": { "sources": "https://github.com/fernsehheft/test-vulkan" },
+  "license": "MIT",
+  "environment": "client",
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.11",
+    "java": ">=21"
+  }
+}

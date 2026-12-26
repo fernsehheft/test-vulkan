@@ -1,0 +1,38 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap'
+}
+
+base { archivesName = 'pyroclast-mc1.21.11' }
+
+def lwjgl = '3.3.3'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+
+    implementation project(':core')
+    ['lwjgl-vulkan', 'lwjgl-vma', 'lwjgl-shaderc'].each { lib ->
+        implementation "org.lwjgl:$lib:$lwjgl"
+        include "org.lwjgl:$lib:$lwjgl"
+    }
+    ['lwjgl-vma', 'lwjgl-shaderc'].each { lib ->
+        ['natives-windows', 'natives-linux'].each { os ->
+            runtimeOnly "org.lwjgl:$lib:$lwjgl:$os"
+            include "org.lwjgl:$lib:$lwjgl:$os"
+        }
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
+
+// The core is part of the mod jar rather than a nested jar.
+jar {
+    from project(':core').sourceSets.main.output
+    from rootProject.file('LICENSE')
+}

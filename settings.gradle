@@ -1,0 +1,17 @@
+pluginManagement {
+    repositories {
+        maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'pyroclast'
+
+include 'core'
+
+// Each supported Minecraft version is its own subproject; a version that has
+// no build script yet is skipped so the versions can be developed separately.
+['fabric-1.21.11', 'fabric-1.20.1'].each { name ->
+    if (file("$name/build.gradle").exists()) include name
+}

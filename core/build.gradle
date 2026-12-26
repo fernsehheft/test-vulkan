@@ -1,0 +1,20 @@
+// Vulkan core shared by every Minecraft version. It must not reference any
+// Minecraft class and must stay on Java 17 and the LWJGL 3.3.1 API, which are
+// the lowest versions among the supported games (1.20.1).
+plugins {
+    id 'java-library'
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    def lwjgl = '3.3.1'
+    compileOnly "org.lwjgl:lwjgl:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-glfw:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-vma:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-shaderc:$lwjgl"
+    compileOnly 'org.slf4j:slf4j-api:2.0.1'
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 17 }
