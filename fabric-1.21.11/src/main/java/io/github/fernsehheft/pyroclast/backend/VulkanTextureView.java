@@ -14,7 +14,8 @@ final class VulkanTextureView extends GpuTextureView {
         super(texture, baseMip, mips);
         this.device = device;
         this.texture = texture;
-        this.handle = texture.image.createView(texture.isCube() ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, baseMip, mips);
+        this.handle = texture.image.createView(texture.isCube() ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D,
+                Math.min(baseMip, texture.image.mipLevels - 1), Math.max(1, Math.min(mips, texture.image.mipLevels - baseMip)));
         texture.addView();
     }
 

@@ -13,11 +13,15 @@ import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -35,7 +39,7 @@ public final class Harness {
     private static final String WORLD = "harness";
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** "shots", "bench", or both when not set. */
+    /** Any of "shots", "extras", "fullscreen" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -111,6 +115,15 @@ public final class Harness {
             run(() -> mc.setScreen(null));
             commands(mc, "kill @e[type=!player]", "clear @a", "gamemode spectator @a");
         }
+        if (MODE.contains("extras")) extras(mc);
+        if (MODE.contains("fullscreen")) {
+            run(() -> mc.getWindow().toggleFullScreen());
+            settle(mc);
+            shot(mc, "fullscreen");
+            run(() -> mc.getWindow().toggleFullScreen());
+            settle(mc);
+            shot(mc, "windowed_again");
+        }
         if (MODE.contains("bench")) {
             commands(mc, "tp @a 0.5 110 0.5 0 15");
             settle(mc);
@@ -126,6 +139,57 @@ public final class Harness {
         }
         pause(10);
         run(mc::stop);
+    }
+
+    /** Rarely used parts of the renderer: other dimensions, post effects, reloads, and changes of the window. */
+    private static void extras(Minecraft mc) {
+        commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 0 0",
+                "summon cow 2 111 6 {NoAI:1b,NoGravity:1b,Glowing:1b}", "fill -3 109 4 -1 112 5 minecraft:lime_stained_glass");
+        settle(mc);
+        shot(mc, "outline");
+        run(() -> mc.options.improvedTransparency().set(true));
+        settle(mc);
+        shot(mc, "fabulous");
+        run(() -> mc.options.improvedTransparency().set(false));
+        run(() -> mc.gameRenderer.checkEntityPostEffect(EntityType.CREEPER.create(mc.level, EntitySpawnReason.COMMAND)));
+        pause(10);
+        shot(mc, "creeper_view");
+        run(() -> mc.gameRenderer.checkEntityPostEffect(EntityType.SPIDER.create(mc.level, EntitySpawnReason.COMMAND)));
+        pause(10);
+        shot(mc, "spider_view");
+        run(() -> mc.gameRenderer.checkEntityPostEffect(null));
+        run(() -> mc.setScreen(new PauseScreen(true)));
+        pause(30);
+        shot(mc, "pause_blur");
+        run(() -> mc.setScreen(null));
+        commands(mc, "kill @e[type=!player]", "fill -3 109 4 -1 112 5 minecraft:air", "fill -4 108 -4 4 113 4 minecraft:glass",
+                "fill -3 109 -3 3 112 3 minecraft:water");
+        settle(mc);
+        shot(mc, "underwater");
+        commands(mc, "fill -4 108 -4 4 113 4 minecraft:air");
+        run(() -> mc.getWindow().setWindowed(1000, 700));
+        settle(mc);
+        shot(mc, "resized");
+        run(() -> mc.options.enableVsync().set(true));
+        pause(20);
+        run(() -> mc.options.enableVsync().set(false));
+        boolean[] reloaded = {false};
+        run(() -> mc.reloadResourcePacks().thenRun(() -> reloaded[0] = true));
+        steps.add(new Step(() -> reloaded[0] && mc.getOverlay() == null, 2400));
+        settle(mc);
+        shot(mc, "reloaded");
+        commands(mc, "execute in minecraft:the_nether run tp @a 0.5 70 0.5 0 0");
+        steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.NETHER && mc.screen == null, 600));
+        settle(mc);
+        shot(mc, "nether");
+        commands(mc, "execute in minecraft:the_end run tp @a 60 75 0 90 10");
+        steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.END && mc.screen == null, 600));
+        settle(mc);
+        shot(mc, "end");
+        commands(mc, "execute in minecraft:overworld run tp @a 0.5 110 0.5 0 15");
+        steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.OVERWORLD && mc.screen == null, 600));
+        run(() -> mc.getWindow().setWindowed(1280, 720));
+        settle(mc);
     }
 
     private static void run(Runnable action) {

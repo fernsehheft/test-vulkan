@@ -27,6 +27,11 @@ public final class VulkanImage {
     private long lastStage = VK_PIPELINE_STAGE_2_NONE;
     private long lastAccess = VK_ACCESS_2_NONE;
 
+    /** The length of a complete mip chain, down to a single pixel. */
+    public static int maxMipLevels(int width, int height) {
+        return 32 - Integer.numberOfLeadingZeros(Math.max(width, height));
+    }
+
     public VulkanImage(VulkanContext ctx, int format, int width, int height, int layers, int mipLevels, int usage, boolean cube) {
         this.ctx = ctx;
         this.format = format;

@@ -314,6 +314,15 @@ public final class VulkanContext implements AutoCloseable {
         vkDeviceWaitIdle(device);
     }
 
+    /**
+     * For the end of the program: detaches from the window and leaves everything else to the driver, which frees it
+     * together with the process. Destroying the device would require that no object of it is left.
+     */
+    public void abandon() {
+        waitIdle();
+        KHRSurface.vkDestroySurfaceKHR(instance, surface, null);
+    }
+
     @Override
     public void close() {
         Vma.vmaDestroyAllocator(allocator);

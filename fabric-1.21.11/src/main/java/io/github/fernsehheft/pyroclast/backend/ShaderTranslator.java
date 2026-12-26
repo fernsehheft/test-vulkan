@@ -1,5 +1,7 @@
 package io.github.fernsehheft.pyroclast.backend;
 
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import io.github.fernsehheft.pyroclast.core.VulkanException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -42,7 +44,7 @@ final class ShaderTranslator {
     private final Map<String, Resource> resources = new LinkedHashMap<>();
     private final Map<String, Integer> varyings = new HashMap<>();
 
-    static Result translate(String vertex, String fragment, List<String> attributes) {
+    static Result translate(String vertex, String fragment, VertexFormat attributes) {
         ShaderTranslator t = new ShaderTranslator();
         String vs = t.vertex(t.common(vertex), attributes);
         String fs = t.fragment(t.common(fragment));
@@ -53,7 +55,7 @@ final class ShaderTranslator {
      * Translates a terrain pipeline so that one draw call can cover many sections. The two values that differ between
      * sections come from an array instead of the ChunkSection block. Returns null if the shaders don't use that block.
      */
-    static @Nullable Result translateBatched(String vertex, String fragment, List<String> attributes) {
+    static @Nullable Result translateBatched(String vertex, String fragment, VertexFormat attributes) {
         Matcher vertexBlock = SECTION_BLOCK.matcher(vertex);
         if (!vertexBlock.find()) return null;
         ShaderTranslator t = new ShaderTranslator();
@@ -105,16 +107,20 @@ final class ShaderTranslator {
         return r.binding();
     }
 
-    private String vertex(String source, List<String> attributes) {
+    private String vertex(String source, VertexFormat attributes) {
         int[] next = {0};
         source = INTERFACE.matcher(source).replaceAll(m -> {
             String type = m.group(3);
             String name = m.group(4);
             if (m.group(2).equals("in")) {
-                int location = attributes.indexOf(name);
+                int location = attributes.getElementAttributeNames().indexOf(name);
                 // OpenGL feeds a constant to attributes that the vertex format lacks.
                 if (location < 0) return "const " + type + " " + name + " = " + type + "(0);";
-                return "layout(location = " + location + ") in " + type + " " + name + ";";
+                String fed = attributeType(attributes.getElements().get(location), type);
+                if (fed.equals(type)) return "layout(location = " + location + ") in " + type + " " + name + ";";
+                // OpenGL tolerates a shader that reads integers as floats, Vulkan does not.
+                return "layout(location = " + location + ") in " + fed + " pyroclast_in_" + name + ";\n"
+                        + type + " " + name + " = " + type + "(pyroclast_in_" + name + ");";
             }
             int location = next[0];
             next[0] += slots(type);
@@ -147,6 +153,25 @@ final class ShaderTranslator {
             if (location == null) return "const " + type + " " + name + " = " + type + "(0);";
             return "layout(location = " + location + ") " + m.group(1) + "in " + type + " " + name + ";";
         });
+    }
+
+    /** The declared type with the component type that the vertex data really has. */
+    private static String attributeType(VertexFormatElement element, String declared) {
+        boolean normalized = element.usage() == VertexFormatElement.Usage.NORMAL || element.usage() == VertexFormatElement.Usage.COLOR;
+        String prefix = switch (element.type()) {
+            case FLOAT -> "";
+            case UBYTE, USHORT -> normalized ? "" : "u";
+            case BYTE, SHORT -> normalized ? "" : "i";
+            case UINT -> "u";
+            case INT -> "i";
+        };
+        int vector = declared.indexOf("vec");
+        if (vector >= 0) return prefix + declared.substring(vector);
+        return switch (prefix) {
+            case "u" -> "uint";
+            case "i" -> "int";
+            default -> "float";
+        };
     }
 
     private static int slots(String type) {

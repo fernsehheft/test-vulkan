@@ -244,7 +244,7 @@ public final class VulkanDevice implements GpuDevice {
         try {
             String vertex = source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, source);
             String fragment = source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source);
-            ShaderTranslator.Result translated = ShaderTranslator.translate(vertex, fragment, pipeline.getVertexFormat().getElementAttributeNames());
+            ShaderTranslator.Result translated = ShaderTranslator.translate(vertex, fragment, pipeline.getVertexFormat());
             result = link(pipeline, translated);
         } catch (VulkanException e) {
             LOGGER.error("Couldn't compile pipeline {}: {}", pipeline.getLocation(), e.getMessage());
@@ -265,7 +265,7 @@ public final class VulkanDevice implements GpuDevice {
         try {
             ShaderTranslator.Result translated = pipeline.getVertexFormat().getVertexSize() != ARENA_ALIGNMENT ? null
                     : ShaderTranslator.translateBatched(source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, source),
-                            source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source), pipeline.getVertexFormat().getElementAttributeNames());
+                            source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source), pipeline.getVertexFormat());
             if (translated != null) result = link(pipeline, translated);
         } catch (VulkanException e) {
             LOGGER.warn("Drawing {} section by section: {}", pipeline.getLocation(), e.getMessage());
@@ -318,19 +318,10 @@ public final class VulkanDevice implements GpuDevice {
 
     @Override
     public void close() {
-        encoder.endRendering();
-        clearPipelineCache();
-        missingSampler.close();
-        missingTexture.close();
-        missingTexture.texture.close();
-        encoder.close();
-        swapchain.close();
-        commands.close();
-        vertexArena.close();
-        indexArena.close();
-        pipelineCache.close();
-        shaders.close();
-        context.close();
+        // The game exits after this and does not release all of its own textures and buffers.
         instance = null;
+        swapchain.close();
+        pipelineCache.save();
+        context.abandon();
     }
 }

@@ -79,10 +79,6 @@ final class VulkanCommandEncoder implements CommandEncoder {
         }
     }
 
-    void close() {
-        commands.defer(() -> vkDestroyQueryPool(device.context.device, timerPool, null));
-    }
-
     // ---- rendering scopes ----
 
     @Override
@@ -447,7 +443,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
         transferDestination(cmd, texture);
         try (MemoryStack stack = stackPush()) {
             VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack)
-                    .set(texture.image.aspect, 0, texture.getMipLevels(), 0, texture.getDepthOrLayers());
+                    .set(texture.image.aspect, 0, texture.image.mipLevels, 0, texture.getDepthOrLayers());
             if (texture.getFormat().hasDepthAspect()) {
                 vkCmdClearDepthStencilImage(cmd, texture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VkClearDepthStencilValue.calloc(stack).depth(1f), range);
@@ -585,7 +581,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
             vkCmdCopyImageToBuffer(cmd, texture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.memory.handle, region);
         }
         memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_HOST_READ_BIT | VK_ACCESS_2_MEMORY_READ_BIT);
+                VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_HOST_READ_BIT | VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
         RenderSystem.queueFencedTask(callback);
     }
 

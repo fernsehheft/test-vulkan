@@ -22,7 +22,9 @@ final class VulkanTexture extends GpuTexture {
     VulkanTexture(VulkanDevice device, int usage, String label, TextureFormat format, int width, int height, int layers, int mips) {
         super(usage, label, format, width, height, layers, mips);
         this.device = device;
-        this.image = new VulkanImage(device.context, VulkanConst.format(format), width, height, layers, mips,
+        this.image = new VulkanImage(device.context, VulkanConst.format(format), width, height, layers,
+                // The game asks for more levels than small sprites can have, and never fills the extra ones.
+                Math.min(mips, VulkanImage.maxMipLevels(width, height)),
                 VulkanConst.imageUsage(usage, format), isCube());
         this.attachmentViews = new long[mips];
     }
