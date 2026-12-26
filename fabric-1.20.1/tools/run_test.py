@@ -35,6 +35,7 @@ def main():
     p.add_argument("renderer", choices=["vulkan", "opengl"])
     p.add_argument("--seconds", type=float, default=5, help="length of each FPS measurement, 0 to skip")
     p.add_argument("--timeout", type=float, default=240)
+    p.add_argument("--wait", type=float, default=300, help="seconds to wait for another run to finish")
     p.add_argument("--debug", action="store_true", help="enable the Vulkan validation layer if installed")
     p.add_argument("--java", default="java", help="Java 17 or newer")
     p.add_argument("--jvm", action="append", default=[], help="extra JVM argument")
@@ -66,7 +67,7 @@ def main():
     argfile = run / "java.args"
     argfile.write_text("\n".join('"' + x.replace("\\", "/") + '"' for x in extra + args + ["--width", "1920", "--height", "1080"]))
     log = run / "game.log"
-    code = subprocess.call([sys.executable, str(MODULE.parent / "tools" / "hidden_run.py"), "--timeout", str(a.timeout),
+    code = subprocess.call([sys.executable, str(MODULE.parent / "tools" / "hidden_run.py"), "--timeout", str(a.timeout), "--wait", str(a.wait),
                             "--log", str(log), "--cwd", str(run), "--", a.java, "@" + str(argfile)])
     results = out / "results.txt"
     if results.exists():
