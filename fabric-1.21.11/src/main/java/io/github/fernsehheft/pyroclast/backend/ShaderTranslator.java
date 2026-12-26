@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Rewrites Minecraft's desktop GLSL into Vulkan GLSL. OpenGL matches shader
@@ -18,7 +19,7 @@ import java.util.regex.Pattern;
  * still in the text is really active.
  */
 final class ShaderTranslator {
-    enum ResourceKind { UNIFORM_BUFFER, TEXEL_BUFFER, SAMPLER }
+    enum ResourceKind { UNIFORM_BUFFER, STORAGE_BUFFER, TEXEL_BUFFER, SAMPLER }
 
     record Resource(String name, ResourceKind kind, int binding) {}
 
@@ -34,6 +35,10 @@ final class ShaderTranslator {
     /** Words that are free in GLSL 330 but reserved in Vulkan GLSL 450. */
     private static final Pattern RESERVED = Pattern.compile("\\b(sampler|sample|buffer|shared|patch|texture2D)\\b(?!\\s*\\()");
 
+    /** Per-section data of terrain that is drawn in batches: xyz is the position, w the visibility as float bits. */
+    static final String SECTIONS = "pyroclast_Sections";
+    private static final Pattern SECTION_BLOCK = Pattern.compile("uniform\\s+ChunkSection\\s*\\{[^}]*\\}\\s*;");
+
     private final Map<String, Resource> resources = new LinkedHashMap<>();
     private final Map<String, Integer> varyings = new HashMap<>();
 
@@ -42,6 +47,43 @@ final class ShaderTranslator {
         String vs = t.vertex(t.common(vertex), attributes);
         String fs = t.fragment(t.common(fragment));
         return new Result(vs, fs, List.copyOf(t.resources.values()));
+    }
+
+    /**
+     * Translates a terrain pipeline so that one draw call can cover many sections. The two values that differ between
+     * sections come from an array instead of the ChunkSection block. Returns null if the shaders don't use that block.
+     */
+    static @Nullable Result translateBatched(String vertex, String fragment, List<String> attributes) {
+        Matcher vertexBlock = SECTION_BLOCK.matcher(vertex);
+        if (!vertexBlock.find()) return null;
+        ShaderTranslator t = new ShaderTranslator();
+        String vs = renameSectionValues(vertex, vertexBlock, "pyroclast_sections[gl_InstanceIndex].xyz",
+                "intBitsToFloat(pyroclast_sections[gl_InstanceIndex].w)",
+                "\nflat out ivec3 pyroclast_position;\nflat out float pyroclast_visibility;\n");
+        vs = t.common(vs);
+        int binding = t.bind(SECTIONS, ResourceKind.STORAGE_BUFFER);
+        vs = vs.replaceFirst("#version 450\n", "#version 450\nlayout(std430, binding = " + binding + ") readonly buffer "
+                + SECTIONS + " { ivec4 pyroclast_sections[]; };\n");
+        vs = t.vertex(vs, attributes).replace("    pyroclast_main();", """
+                    pyroclast_position = pyroclast_sections[gl_InstanceIndex].xyz;
+                    pyroclast_visibility = intBitsToFloat(pyroclast_sections[gl_InstanceIndex].w);
+                    pyroclast_main();""".stripIndent().indent(4).stripTrailing());
+
+        Matcher fragmentBlock = SECTION_BLOCK.matcher(fragment);
+        String fs = !fragmentBlock.find() ? fragment : renameSectionValues(fragment, fragmentBlock, "pyroclast_position", "pyroclast_visibility",
+                "\nflat in ivec3 pyroclast_position;\nflat in float pyroclast_visibility;\n");
+        fs = t.fragment(t.common(fs));
+        return new Result(vs, fs, List.copyOf(t.resources.values()));
+    }
+
+    private static String renameSectionValues(String source, Matcher block, String position, String visibility, String declarations) {
+        String members = replaceSectionValues(block.group(), "pyroclast_unusedPosition", "pyroclast_unusedVisibility");
+        return source.substring(0, block.start()) + members + declarations
+                + replaceSectionValues(source.substring(block.end()), position, visibility);
+    }
+
+    private static String replaceSectionValues(String source, String position, String visibility) {
+        return source.replaceAll("\\bChunkPosition\\b", position).replaceAll("\\bChunkVisibility\\b", visibility);
     }
 
     private String common(String source) {

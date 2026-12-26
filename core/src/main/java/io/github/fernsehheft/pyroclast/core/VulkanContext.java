@@ -40,9 +40,12 @@ public final class VulkanContext implements AutoCloseable {
     public final String apiVersion;
     public final int maxTextureSize;
     public final int uniformAlignment;
+    public final int storageAlignment;
     public final float maxAnisotropy;
     public final float timestampPeriod;
     public final boolean debug;
+    /** True when one indirect draw call can draw many meshes with their own instance index. */
+    public boolean multiDrawIndirect;
 
     private final long debugMessenger;
     private final VkDebugUtilsMessengerCallbackEXT debugCallback;
@@ -78,6 +81,7 @@ public final class VulkanContext implements AutoCloseable {
                     + "." + VK_API_VERSION_PATCH(props.apiVersion());
             this.maxTextureSize = props.limits().maxImageDimension2D();
             this.uniformAlignment = (int) props.limits().minUniformBufferOffsetAlignment();
+            this.storageAlignment = (int) props.limits().minStorageBufferOffsetAlignment();
             this.maxAnisotropy = props.limits().maxSamplerAnisotropy();
             this.timestampPeriod = props.limits().timestampPeriod();
 
@@ -271,6 +275,8 @@ public final class VulkanContext implements AutoCloseable {
                 .largePoints(available.largePoints())
                 .multiDrawIndirect(available.multiDrawIndirect())
                 .drawIndirectFirstInstance(available.drawIndirectFirstInstance());
+
+        multiDrawIndirect = available.multiDrawIndirect() && available.drawIndirectFirstInstance();
 
         PointerBuffer extensions = stack.mallocPointer(requiredDeviceExtensions().size());
         requiredDeviceExtensions().forEach(name -> extensions.put(stack.UTF8(name)));

@@ -11,5 +11,6 @@ mkdir -p "$run"
 cd "$run"
 rm -rf out
 python ../../tools/hidden_run.py --timeout "$limit" --log run.log --cwd "$(pwd -W 2>/dev/null || pwd)" -- \
-    java -Xmx2G -Dharness.output=out "$@" @../build/launch.args --width 1280 --height 720 || true
+    java -Xmx2G -Dharness.output=out "$@" @../build/launch.args --width 1280 --height 720 && status=0 || status=1
 grep -a -E "Harness|Pyroclast|ERROR|Exception|Caused by|crashed" run.log | cut -c1-300 | head -60
+exit $status

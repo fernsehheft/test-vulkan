@@ -6,19 +6,22 @@ import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.textures.TextureFormat;
+import io.github.fernsehheft.pyroclast.core.BufferArena;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import io.github.fernsehheft.pyroclast.core.VulkanException;
 import java.nio.LongBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferViewCreateInfo;
 
-/** A game buffer: either its own VkBuffer or a slice of per-frame memory. */
+/** A game buffer: its own VkBuffer, a slice of a shared one, or a slice of per-frame memory. */
 final class VulkanGpuBuffer extends GpuBuffer {
     final VulkanBuffer memory;
     /** Offset of this buffer inside {@link #memory}. */
     final long base;
     private final VulkanDevice device;
     private final boolean owned;
+    private final BufferArena arena;
+    private final BufferArena.Slice slice;
     private boolean closed;
     private long texelView = NULL;
     /** Serial of the last submission that uses this buffer in the main command buffer. */
@@ -36,6 +39,18 @@ final class VulkanGpuBuffer extends GpuBuffer {
         this.memory = memory;
         this.base = base;
         this.owned = owned;
+        this.arena = null;
+        this.slice = null;
+    }
+
+    VulkanGpuBuffer(VulkanDevice device, int usage, long size, BufferArena arena, BufferArena.Slice slice) {
+        super(usage, size);
+        this.device = device;
+        this.memory = slice.block().buffer;
+        this.base = slice.offset();
+        this.owned = true;
+        this.arena = arena;
+        this.slice = slice;
     }
 
     long texelView(TextureFormat format) {
@@ -68,7 +83,8 @@ final class VulkanGpuBuffer extends GpuBuffer {
         long view = texelView;
         device.commands.defer(() -> {
             if (view != NULL) vkDestroyBufferView(device.context.device, view, null);
-            memory.destroy();
+            if (slice != null) arena.free(slice);
+            else memory.destroy();
         });
     }
 }

@@ -58,7 +58,7 @@ jar {
 // Writes everything needed to start the game directly with java, so that
 // tools/hidden_run.py can do it without going through the Gradle daemon.
 tasks.register('writeLaunchArgs') {
-    dependsOn 'classes', 'harnessClasses', 'configureClientLaunch', ':core:classes'
+    dependsOn 'classes', 'harnessClasses', 'configureClientLaunch', ':core:jar'
     def run = tasks.named('runClient')
     def target = layout.buildDirectory.file('launch.args')
     outputs.upToDateWhen { false }

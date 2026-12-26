@@ -20,6 +20,7 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.*;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -41,6 +42,9 @@ public final class VulkanDevice implements GpuDevice {
 
     static final Logger LOGGER = LoggerFactory.getLogger("Pyroclast");
     private static final int FRAMES_IN_FLIGHT = 2;
+    /** Also the size of a terrain vertex, so that every slice starts at a whole vertex. */
+    static final int ARENA_ALIGNMENT = 32;
+    private static final long ARENA_BLOCK_SIZE = 64L << 20;
 
     private static @Nullable VulkanDevice instance;
     private static boolean vsync;
@@ -55,6 +59,10 @@ public final class VulkanDevice implements GpuDevice {
     private final Swapchain swapchain;
     private final ShaderSource shaderSource;
     private final Map<RenderPipeline, VulkanPipeline> pipelines = new IdentityHashMap<>();
+    private final Map<RenderPipeline, VulkanPipeline> batchedPipelines = new IdentityHashMap<>();
+    private final BufferArena vertexArena;
+    private final BufferArena indexArena;
+    final TerrainRenderer terrain;
     /**
      * Shader sources stay available to later pipelines, even if those are compiled with a source that lacks them. The
      * loading screen relies on this: its logo uses a shader that was only preloaded for another pipeline.
@@ -72,12 +80,20 @@ public final class VulkanDevice implements GpuDevice {
         Path cache = FabricLoader.getInstance().getGameDir().resolve(".cache").resolve("pyroclast");
         this.shaders = new ShaderCompiler(context, cache.resolve("shaders"));
         this.pipelineCache = new PipelineCache(context, cache.resolve("pipelines.bin"));
+        this.vertexArena = new BufferArena(context, VulkanConst.bufferUsage(GpuBuffer.USAGE_VERTEX), ARENA_BLOCK_SIZE);
+        this.indexArena = new BufferArena(context, VulkanConst.bufferUsage(GpuBuffer.USAGE_INDEX), ARENA_BLOCK_SIZE / 4);
         this.encoder = new VulkanCommandEncoder(this);
+        this.terrain = new TerrainRenderer(this);
         GLFW.glfwSetWindowSizeLimits(window, -1, -1, context.maxTextureSize, context.maxTextureSize);
         VulkanTexture missing = (VulkanTexture) createTexture("Missing", GpuTexture.USAGE_TEXTURE_BINDING, TextureFormat.RGBA8, 1, 1, 1, 1);
         this.missingTexture = new VulkanTextureView(this, missing, 0, 1);
         this.missingSampler = new VulkanSampler(this, AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.NEAREST, 1, OptionalDouble.empty());
         instance = this;
+    }
+
+    /** The renderer for sections, or null before the game has created its window. */
+    public static @Nullable TerrainRenderer terrain() {
+        return instance == null ? null : instance.terrain;
     }
 
     public static void setVsync(boolean enabled) {
@@ -174,11 +190,19 @@ public final class VulkanDevice implements GpuDevice {
     @Override
     public GpuBuffer createBuffer(@Nullable Supplier<String> label, int usage, long size) {
         if (size <= 0) throw new IllegalArgumentException("Buffer size must be greater than zero");
+        BufferArena arena = switch (usage) {
+            case GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST -> vertexArena;
+            case GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST -> indexArena;
+            default -> null;
+        };
         VulkanBuffer.Memory memory;
         if ((usage & GpuBuffer.USAGE_MAP_READ) != 0) memory = VulkanBuffer.Memory.READBACK;
         else if ((usage & GpuBuffer.USAGE_MAP_WRITE) != 0) memory = VulkanBuffer.Memory.UPLOAD;
         else memory = VulkanBuffer.Memory.DEVICE_MAPPED_IF_POSSIBLE;
         try {
+            if (arena != null && size <= arena.maxSliceSize()) {
+                return new VulkanGpuBuffer(this, usage, size, arena, arena.allocate(size, ARENA_ALIGNMENT));
+            }
             return new VulkanGpuBuffer(this, usage, size, new VulkanBuffer(context, size, VulkanConst.bufferUsage(usage), memory));
         } catch (VulkanException e) {
             throw translate(e, "buffer of " + size + " bytes for " + (label == null ? null : label.get()));
@@ -204,6 +228,10 @@ public final class VulkanDevice implements GpuDevice {
         if (compiled != null) return compiled;
         compiled = compile(pipeline, source == null ? shaderSource : source);
         if (compiled.isValid()) {
+            if (TerrainRenderer.handles(pipeline)) {
+                VulkanPipeline batched = compileBatched(pipeline, source == null ? shaderSource : source);
+                if (batched.isValid()) batched.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT);
+            }
             // The usual attachments; other combinations are created when first used.
             compiled.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT);
             if (!pipeline.wantsDepthTexture()) compiled.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_UNDEFINED);
@@ -217,15 +245,40 @@ public final class VulkanDevice implements GpuDevice {
             String vertex = source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, source);
             String fragment = source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source);
             ShaderTranslator.Result translated = ShaderTranslator.translate(vertex, fragment, pipeline.getVertexFormat().getElementAttributeNames());
-            long vs = shaders.compile(translated.vertex(), ShaderCompiler.Stage.VERTEX, pipeline.getVertexShader().toString());
-            long fs = shaders.compile(translated.fragment(), ShaderCompiler.Stage.FRAGMENT, pipeline.getFragmentShader().toString());
-            result = new VulkanPipeline(this, pipeline, vs, fs, translated.resources());
+            result = link(pipeline, translated);
         } catch (VulkanException e) {
             LOGGER.error("Couldn't compile pipeline {}: {}", pipeline.getLocation(), e.getMessage());
             result = new VulkanPipeline(this, pipeline);
         }
         pipelines.put(pipeline, result);
         return result;
+    }
+
+    /** A version of a terrain pipeline that draws many sections per call, or an invalid one if that is not possible. */
+    VulkanPipeline batchedPipeline(RenderPipeline pipeline) {
+        VulkanPipeline compiled = batchedPipelines.get(pipeline);
+        return compiled != null ? compiled : compileBatched(pipeline, shaderSource);
+    }
+
+    private VulkanPipeline compileBatched(RenderPipeline pipeline, ShaderSource source) {
+        VulkanPipeline result = null;
+        try {
+            ShaderTranslator.Result translated = pipeline.getVertexFormat().getVertexSize() != ARENA_ALIGNMENT ? null
+                    : ShaderTranslator.translateBatched(source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, source),
+                            source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source), pipeline.getVertexFormat().getElementAttributeNames());
+            if (translated != null) result = link(pipeline, translated);
+        } catch (VulkanException e) {
+            LOGGER.warn("Drawing {} section by section: {}", pipeline.getLocation(), e.getMessage());
+        }
+        if (result == null) result = new VulkanPipeline(this, pipeline);
+        batchedPipelines.put(pipeline, result);
+        return result;
+    }
+
+    private VulkanPipeline link(RenderPipeline pipeline, ShaderTranslator.Result translated) {
+        long vs = shaders.compile(translated.vertex(), ShaderCompiler.Stage.VERTEX, pipeline.getVertexShader().toString());
+        long fs = shaders.compile(translated.fragment(), ShaderCompiler.Stage.FRAGMENT, pipeline.getFragmentShader().toString());
+        return new VulkanPipeline(this, pipeline, vs, fs, translated.resources());
     }
 
     private String source(RenderPipeline pipeline, Identifier id, ShaderType type, ShaderSource source) {
@@ -242,7 +295,9 @@ public final class VulkanDevice implements GpuDevice {
 
     @Override
     public void clearPipelineCache() {
-        List<VulkanPipeline> old = List.copyOf(pipelines.values());
+        List<VulkanPipeline> old = new ArrayList<>(pipelines.values());
+        old.addAll(batchedPipelines.values());
+        batchedPipelines.clear();
         pipelines.clear();
         shaderSources.clear();
         encoder.invalidateState();
@@ -271,6 +326,8 @@ public final class VulkanDevice implements GpuDevice {
         encoder.close();
         swapchain.close();
         commands.close();
+        vertexArena.close();
+        indexArena.close();
         pipelineCache.close();
         shaders.close();
         context.close();

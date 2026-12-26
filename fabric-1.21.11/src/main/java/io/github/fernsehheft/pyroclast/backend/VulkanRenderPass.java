@@ -1,6 +1,7 @@
 package io.github.fernsehheft.pyroclast.backend;
 
 import static org.lwjgl.system.MemoryStack.stackPush;
+import static org.lwjgl.system.MemoryUtil.memGetInt;
 import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -11,6 +12,7 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -168,6 +170,30 @@ final class VulkanRenderPass implements RenderPass {
         resourcesDirty = true;
     }
 
+    /**
+     * Draws a list of indexed draw commands in as few calls as possible.
+     *
+     * @param commands address of VkDrawIndexedIndirectCommand structures inside {@code buffer} at {@code offset}
+     */
+    void drawIndirect(VulkanPipeline batched, long vertices, long indices, long indexOffset, int indexType,
+            VulkanBuffer buffer, long offset, long commands, int count) {
+        requireOpen();
+        if (pipeline != batched) {
+            pipeline = batched;
+            resourcesDirty = true;
+        }
+        if (!prepare()) return;
+        bindVertices(vertices, 0);
+        bindIndices(indices, indexOffset, indexType);
+        if (device.context.multiDrawIndirect) {
+            vkCmdDrawIndexedIndirect(cmd, buffer.handle, offset, count, VkDrawIndexedIndirectCommand.SIZEOF);
+            return;
+        }
+        for (long c = commands, end = commands + (long) count * VkDrawIndexedIndirectCommand.SIZEOF; c < end; c += VkDrawIndexedIndirectCommand.SIZEOF) {
+            vkCmdDrawIndexed(cmd, memGetInt(c), memGetInt(c + 4), memGetInt(c + 8), memGetInt(c + 12), memGetInt(c + 16));
+        }
+    }
+
     /** Binds pipeline, resources and scissor. Returns false if the pipeline cannot be used. */
     private boolean prepare() {
         if (pipeline == null) throw new IllegalStateException("Can't draw without a render pipeline");
@@ -226,7 +252,7 @@ final class VulkanRenderPass implements RenderPass {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                                 .imageView(view.handle).sampler(sampler.handle).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
                     }
-                    case UNIFORM_BUFFER -> write.pBufferInfo(bufferInfo(stack, uniform(resource.name())));
+                    case UNIFORM_BUFFER, STORAGE_BUFFER -> write.pBufferInfo(bufferInfo(stack, uniform(resource.name())));
                     case TEXEL_BUFFER -> {
                         VulkanGpuBuffer buffer = (VulkanGpuBuffer) uniform(resource.name()).buffer();
                         TextureFormat format = pipeline.texelFormats[i];
@@ -276,12 +302,15 @@ final class VulkanRenderPass implements RenderPass {
         }
         if (vertexBuffer.isClosed()) throw new IllegalStateException("Vertex buffer has been closed!");
         vertexBuffer.usedSerial = serial;
-        long handle = vertexBuffer.memory.handle;
-        if (encoder.boundVertexBuffer == handle && encoder.boundVertexOffset == vertexBuffer.base) return;
+        bindVertices(vertexBuffer.memory.handle, vertexBuffer.base);
+    }
+
+    private void bindVertices(long handle, long offset) {
+        if (encoder.boundVertexBuffer == handle && encoder.boundVertexOffset == offset) return;
         encoder.boundVertexBuffer = handle;
-        encoder.boundVertexOffset = vertexBuffer.base;
+        encoder.boundVertexOffset = offset;
         try (MemoryStack stack = stackPush()) {
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(handle), stack.longs(vertexBuffer.base));
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(handle), stack.longs(offset));
         }
     }
 
@@ -289,13 +318,15 @@ final class VulkanRenderPass implements RenderPass {
         if (indexBuffer == null) throw new IllegalStateException("Missing index buffer");
         if (indexBuffer.isClosed()) throw new IllegalStateException("Index buffer has been closed!");
         indexBuffer.usedSerial = serial;
-        long handle = indexBuffer.memory.handle;
-        int type = VulkanConst.indexType(indexType);
-        if (encoder.boundIndexBuffer == handle && encoder.boundIndexOffset == indexBuffer.base && encoder.boundIndexType == type) return;
+        bindIndices(indexBuffer.memory.handle, indexBuffer.base, VulkanConst.indexType(indexType));
+    }
+
+    private void bindIndices(long handle, long offset, int type) {
+        if (encoder.boundIndexBuffer == handle && encoder.boundIndexOffset == offset && encoder.boundIndexType == type) return;
         encoder.boundIndexBuffer = handle;
-        encoder.boundIndexOffset = indexBuffer.base;
+        encoder.boundIndexOffset = offset;
         encoder.boundIndexType = type;
-        vkCmdBindIndexBuffer(cmd, handle, indexBuffer.base, type);
+        vkCmdBindIndexBuffer(cmd, handle, offset, type);
     }
 
     @Override

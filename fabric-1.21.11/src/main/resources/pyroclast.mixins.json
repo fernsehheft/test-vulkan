@@ -2,6 +2,6 @@
   "required": true,
   "package": "io.github.fernsehheft.pyroclast.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["RenderSystemMixin", "VertexFormatMixin", "WindowMixin"],
+  "client": ["ChunkSectionsToRenderMixin", "LevelRendererMixin", "RenderSystemMixin", "VertexFormatMixin", "WindowMixin"],
   "injectors": { "defaultRequire": 1 }
 }

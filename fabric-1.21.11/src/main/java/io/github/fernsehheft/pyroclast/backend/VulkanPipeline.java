@@ -77,6 +77,7 @@ final class VulkanPipeline implements CompiledRenderPipeline {
     static int descriptorType(ShaderTranslator.ResourceKind kind) {
         return switch (kind) {
             case UNIFORM_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            case STORAGE_BUFFER -> VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             case TEXEL_BUFFER -> VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
             case SAMPLER -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         };
