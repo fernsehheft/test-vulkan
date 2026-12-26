@@ -174,6 +174,8 @@ public final class Commands implements AutoCloseable {
      */
     public long submit(long wait, long waitStage, long signal) {
         Batch batch = current;
+        // begin() reuses the batch, with a new serial, if the GPU is already done with it.
+        long serial = batch.serial;
         VulkanException.check(vkEndCommandBuffer(batch.cmd), "vkEndCommandBuffer");
         try (MemoryStack stack = stackPush()) {
             VkCommandBufferSubmitInfo.Buffer buffers = VkCommandBufferSubmitInfo.calloc(batch.uploadStarted ? 2 : 1, stack);
@@ -202,7 +204,7 @@ public final class Commands implements AutoCloseable {
         }
         pending.add(batch);
         begin();
-        return batch.serial;
+        return serial;
     }
 
     /** True when the GPU has finished the given serial. Never blocks. */
