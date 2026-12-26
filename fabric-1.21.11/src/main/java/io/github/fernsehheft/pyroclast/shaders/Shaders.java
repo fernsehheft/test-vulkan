@@ -28,6 +28,7 @@ public final class Shaders {
     /** The choice has changed since the last frame. */
     private static boolean changed = true;
     private static long lastFrame;
+    private static final Vector4f fog = new Vector4f();
 
     private Shaders() {}
 
@@ -59,6 +60,11 @@ public final class Shaders {
     public static boolean isDrawing() {
         PackSession session = VulkanDevice.packs();
         return session != null && session.isDrawing();
+    }
+
+    /** The color of the fog in the current frame. */
+    public static Vector4f fogColor() {
+        return fog;
     }
 
     private static String dimension() {
@@ -113,6 +119,7 @@ public final class Shaders {
             long now = System.nanoTime();
             double seconds = lastFrame == 0 ? 0.016 : Math.min((now - lastFrame) / 1e9, 1);
             lastFrame = now;
+            fog.set(fogColor);
             session.values.modelView.set(modelView);
             session.values.projection.set(projection);
             GameValues.update(session.values, camera, partialTick, fogColor);

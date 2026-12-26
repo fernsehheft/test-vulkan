@@ -3,9 +3,15 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import io.github.fernsehheft.pyroclast.core.gl.GlPackSession;
+import io.github.fernsehheft.pyroclast.core.shaderpack.Horizon;
 import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.HandRenderer;
@@ -168,6 +174,18 @@ abstract class LevelRendererMixin {
 	@Inject(method = "renderSky", at = @At("HEAD"))
 	private void pyroclast$sky(CallbackInfo ci) {
 		Shaders.stage = Shaders.Stage.SKY;
+	}
+
+	@Inject(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 0, remap = false))
+	private void pyroclast$fillHorizon(PoseStack pose, Matrix4f projection, float partialTick, Camera camera, boolean foggy, Runnable fog, CallbackInfo ci) {
+		if (!Shaders.isDrawing()) return;
+		RenderSystem.setShaderColor(FogRenderer.fogRed, FogRenderer.fogGreen, FogRenderer.fogBlue, 1);
+		BufferBuilder builder = Tesselator.getInstance().getBuilder();
+		for (int i = 0; i < 2; i++) {
+			builder.begin(VertexFormat.Mode.TRIANGLE_FAN, DefaultVertexFormat.POSITION);
+			Horizon.build(i == 0, (x, y, z) -> builder.vertex(pose.last().pose(), x, y, z).endVertex());
+			BufferUploader.drawWithShader(builder.end());
+		}
 	}
 
 	@Inject(method = "renderClouds", at = @At("HEAD"))

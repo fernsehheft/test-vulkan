@@ -161,8 +161,9 @@ public final class GlPackSession {
 	/** Runs the last passes and puts the picture where the game expects it. */
 	public void finish() {
 		World done = world;
-		stop();
+		// The image cannot change its state while the pack is still rendering.
 		RenderPasses.end();
+		stop();
 		target.flushClear();
 		target.color.useAsAttachment();
 		done.renderer.finish(target.color.image, target.color.attachmentView(0));
