@@ -39,7 +39,7 @@ public final class Harness {
     private static final String WORLD = "harness";
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "dimensions", "fullscreen" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "dimensions", "fullscreen", "soak" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -125,6 +125,7 @@ public final class Harness {
             settle(mc);
             shot(mc, "windowed_again");
         }
+        if (MODE.contains("soak")) soak(mc);
         if (MODE.contains("bench")) {
             commands(mc, "tp @a 0.5 110 0.5 0 15");
             settle(mc);
@@ -181,6 +182,23 @@ public final class Harness {
         shot(mc, "reloaded");
         run(() -> mc.getWindow().setWindowed(1280, 720));
         settle(mc);
+    }
+
+    /** Flies through new terrain for a while, to find leaks and crashes that need time. */
+    private static void soak(Minecraft mc) {
+        commands(mc, "gamemode spectator @a", "tp @a 0.5 140 0.5 0 20");
+        int rounds = (int) (BENCH_SECONDS * 4);
+        for (int i = 0; i < rounds; i++) {
+            commands(mc, "execute as @a at @s run tp @s ~ ~ ~6");
+            pause(4);
+            if (i % 80 == 0) {
+                run(() -> LOGGER.info("Soak: {} fps, {} MB committed, {} sections", mc.getFps(), OS.getCommittedVirtualMemorySize() >> 20,
+                        mc.levelRenderer.countRenderedSections()));
+            }
+        }
+        commands(mc, "tp @a 0.5 110 0.5 0 15");
+        settle(mc);
+        run(() -> LOGGER.info("Soak ended: {} MB committed", OS.getCommittedVirtualMemorySize() >> 20));
     }
 
     private static void dimensions(Minecraft mc) {
