@@ -4,6 +4,32 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.2.0
+
+- Fixed a crash on startup with mods that call OpenGL themselves, for example
+  AsyncParticles on 1.20.1.
+- OpenGL calls of other mods now run on Vulkan. A call that is not supported is
+  ignored and named once in the log, instead of ending the game. What the mod
+  wanted to draw may then be missing.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Known limits:**
+
+- Other renderer mods such as Sodium or Iris do not work together with it, and
+  shader packs are not supported yet.
+- OpenGL calls of mods: no geometry, tessellation or compute shaders, only plain
+  2D textures, no multisampling. Sampler objects have no effect, and occlusion
+  queries always report that something is visible.
+
+**Tested** on an NVIDIA RTX 3060 under Windows, not on AMD or Intel graphics
+cards: a small OpenGL test mod on both versions, and on 1.20.1 a pack of about 60
+mods from the start through a world to a normal exit. Not tested: published mods
+on 1.21.11, long play sessions and multiplayer.
+
 ## 0.1.0
 
 First release, for Minecraft 1.21.11 and 1.20.1 on Fabric. Experimental.
