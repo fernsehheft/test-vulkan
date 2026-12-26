@@ -33,8 +33,9 @@ was in normal use at the time, so expect other numbers elsewhere.
 
 ## Not tested yet
 
-- Fullscreen, other graphics cards, and Linux.
-- The Vulkan validation layer.
+- Other graphics cards than the RTX 3060. The scenes also run on Linux with a
+  software renderer, where the Vulkan validation layer reports no errors.
+- Fullscreen on Windows. It works in the Linux test.
 - Other mods that call OpenGL themselves. Their calls are not redirected.
 
 ## Tests
