@@ -24,7 +24,8 @@ public final class VulkanImage {
     private final long allocation;
 
     private int layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    private long lastStage = VK_PIPELINE_STAGE_2_NONE;
+    /** New images may occupy memory that earlier work used for something else. */
+    private long lastStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     private long lastAccess = VK_ACCESS_2_NONE;
 
     /** The length of a complete mip chain, down to a single pixel. */

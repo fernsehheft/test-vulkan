@@ -572,6 +572,9 @@ final class VulkanCommandEncoder implements CommandEncoder {
         VkCommandBuffer cmd = commands.cmd();
         transferSource(cmd, texture);
         flushBufferWrites();
+        // The buffer may occupy memory that earlier submissions used for something else.
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         buffer.usedSerial = commands.currentSerial();
         try (MemoryStack stack = stackPush()) {
             VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack).bufferOffset(buffer.base + offset);
