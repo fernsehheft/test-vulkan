@@ -1,8 +1,10 @@
 package io.github.fernsehheft.pyroclast.harness;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.sun.management.OperatingSystemMXBean;
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -33,7 +35,10 @@ public final class Harness {
     private static final String WORLD = "harness";
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    private static final boolean SHOTS = !Boolean.getBoolean("harness.noShots");
+    /** "shots", "bench", or both when not set. */
+    private static final String MODE = System.getProperty("harness.mode", "shots,bench");
+
+    private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
 
     private record Step(BooleanSupplier done, int maxTicks) {}
 
@@ -68,8 +73,8 @@ public final class Harness {
     }
 
     private static void script(Minecraft mc) {
-        pause(60);
-        shot(mc, "title");
+        pause(20);
+        if (MODE.contains("shots")) shot(mc, "title");
         run(() -> {
             if (mc.getLevelSource().levelExists(WORLD)) {
                 mc.createWorldOpenFlows().openWorld(WORLD, () -> {});
@@ -81,10 +86,10 @@ public final class Harness {
             }
         });
         steps.add(new Step(() -> mc.player != null && mc.level != null && mc.screen == null, 2400));
-        commands(mc, "gamemode creative @a", "gamerule advance_time false", "gamerule advance_weather false", "time set 6000",
+        commands(mc, "gamemode creative @a", "gamerule send_command_feedback false", "gamerule advance_time false", "gamerule advance_weather false", "time set 6000",
                 "weather clear", "tp @a 0.5 110 0.5 0 20", "gamemode spectator @a");
         settle(mc);
-        if (SHOTS) {
+        if (MODE.contains("shots")) {
             shot(mc, "day_south");
             commands(mc, "tp @a 0.5 110 0.5 180 10");
             settle(mc);
@@ -106,15 +111,19 @@ public final class Harness {
             run(() -> mc.setScreen(null));
             commands(mc, "kill @e[type=!player]", "clear @a", "gamemode spectator @a");
         }
-        commands(mc, "tp @a 0.5 110 0.5 0 15");
-        settle(mc);
-        run(() -> {
-            benchmarking = true;
-            benchStart = System.nanoTime();
-            lastFrame = 0;
-            frames = 0;
-        });
-        steps.add(new Step(() -> !benchmarking, Integer.MAX_VALUE));
+        if (MODE.contains("bench")) {
+            commands(mc, "tp @a 0.5 110 0.5 0 15");
+            settle(mc);
+            run(() -> {
+                benchmarking = true;
+                benchStart = System.nanoTime();
+                lastFrame = 0;
+                frames = 0;
+                OS.getCpuLoad();
+                OS.getProcessCpuLoad();
+            });
+            steps.add(new Step(() -> !benchmarking, Integer.MAX_VALUE));
+        }
         pause(10);
         run(mc::stop);
     }
@@ -136,8 +145,8 @@ public final class Harness {
         steps.add(new Step(() -> {
             boolean idle = mc.levelRenderer.getSectionRenderDispatcher().isQueueEmpty();
             quiet[0] = idle ? quiet[0] + 1 : 0;
-            return stepTicks > 60 && quiet[0] > 40;
-        }, 1200));
+            return stepTicks > 40 && quiet[0] > 30;
+        }, 400));
     }
 
     private static void commands(Minecraft mc, String... commands) {
@@ -186,11 +195,13 @@ public final class Harness {
         int worst = Math.max(1, frames / 100);
         double worstSum = 0;
         for (int i = frames - worst; i < frames; i++) worstSum += sorted[i] / 1e9;
+        double game = OS.getProcessCpuLoad();
         String json = String.format(Locale.ROOT,
                 "{\"backend\":\"%s\",\"renderer\":\"%s\",\"width\":%d,\"height\":%d,\"renderDistance\":%d,\"sections\":%d,"
-                        + "\"frames\":%d,\"averageFps\":%.1f,\"onePercentLowFps\":%.1f,\"medianMs\":%.3f}",
+                        + "\"frames\":%d,\"averageFps\":%.1f,\"onePercentLowFps\":%.1f,\"medianMs\":%.3f,\"cpuLoadGame\":%.2f,\"cpuLoadOther\":%.2f}",
                 RenderSystem.getDevice().getBackendName(), RenderSystem.getDevice().getRenderer(), mc.getWindow().getWidth(), mc.getWindow().getHeight(),
-                mc.options.renderDistance().get(), mc.levelRenderer.countRenderedSections(), frames, frames / total, worst / worstSum, sorted[frames / 2] / 1e6);
+                mc.options.renderDistance().get(), mc.levelRenderer.countRenderedSections(), frames, frames / total, worst / worstSum, sorted[frames / 2] / 1e6,
+                game, Math.max(0, OS.getCpuLoad() - game));
         LOGGER.info("Benchmark: {}", json);
         try {
             Files.createDirectories(OUTPUT);

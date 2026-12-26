@@ -4,7 +4,7 @@ Windows created there cannot appear on the user's screen, take the keyboard
 focus, or move the user's mouse, because the desktop never receives input.
 The whole process tree is placed in a job object, so nothing outlives the run.
 
-Usage: python hidden_run.py [--timeout SECONDS] [--log FILE] [--cwd DIR] -- program args...
+Usage: python hidden_run.py [--timeout SECONDS] [--wait SECONDS] [--log FILE] [--cwd DIR] -- program args...
 """
 import argparse
 import ctypes
@@ -78,6 +78,10 @@ k32.CreateProcessW.argtypes = [w.LPCWSTR, w.LPWSTR, ctypes.c_void_p, ctypes.c_vo
                                ctypes.c_void_p, w.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p]
 
 
+k32.CreateMutexW.restype = w.HANDLE
+k32.CreateMutexW.argtypes = [ctypes.c_void_p, w.BOOL, w.LPCWSTR]
+
+
 def check(ok, what):
     if not ok or ok == w.HANDLE(-1).value:
         raise OSError(f"{what} failed: {ctypes.WinError(ctypes.get_last_error())}")
@@ -87,6 +91,7 @@ def check(ok, what):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--timeout", type=float, default=300)
+    p.add_argument("--wait", type=float, default=300, help="seconds to wait for another run to finish")
     p.add_argument("--log", default="hidden_run.log")
     p.add_argument("--cwd", default=None)
     p.add_argument("command", nargs=argparse.REMAINDER)
@@ -94,6 +99,16 @@ def main():
     command = a.command[1:] if a.command[:1] == ["--"] else a.command
     if not command:
         p.error("no program given")
+
+    # Only one test program at a time on this PC: parallel games would distort
+    # each other's measurements and could exhaust the user's memory. Windows
+    # releases the mutex when this process ends, however that happens.
+    mutex = check(k32.CreateMutexW(None, False, "Local\\PyroclastTestRun"), "CreateMutex")
+    if k32.WaitForSingleObject(mutex, 0) == WAIT_TIMEOUT:
+        print("waiting for another test run to finish", flush=True)
+        if k32.WaitForSingleObject(mutex, int(a.wait * 1000)) == WAIT_TIMEOUT:
+            print("another test run is still active, giving up", flush=True)
+            return 125
 
     check(u32.CreateDesktopW(DESKTOP, None, None, 0, GENERIC_ALL, None), "CreateDesktop")
 
