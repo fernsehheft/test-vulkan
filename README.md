@@ -11,6 +11,11 @@ This project is a public experiment: all of the code is written by an AI
 (Claude), to see whether it can build a working replacement renderer. The
 engine is written from scratch and contains no code from other Vulkan mods.
 
+## Download
+
+The mods are on the [releases page](https://github.com/fernsehheft/test-vulkan/releases/latest).
+[CHANGELOG.md](CHANGELOG.md) lists what changed.
+
 ## Layout
 
 ```

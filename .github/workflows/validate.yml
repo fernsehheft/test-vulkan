@@ -84,3 +84,39 @@ jobs:
           path: |
             fabric-1.20.1/run-ci/run.log
             fabric-1.20.1/run-ci/out
+
+  # Publishes the version in gradle.properties once, after all checks have passed.
+  release:
+    needs: [fabric-1_21_11, fabric-1_20_1]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for an existing release
+        id: version
+        run: |
+          version=$(sed -n 's/^mod_version *= *//p' gradle.properties | tr -d '\r ')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.version.outputs.new == 'true'
+      - name: Build and publish
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./gradlew build
+          awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Pyroclast $VERSION" --notes-file notes.md \
+            "fabric-1.21.11/build/libs/pyroclast-mc1.21.11-$VERSION.jar" "fabric-1.20.1/build/libs/pyroclast-mc1.20.1-$VERSION.jar"
