@@ -91,7 +91,7 @@ def check(ok, what):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--timeout", type=float, default=300)
-    p.add_argument("--wait", type=float, default=300, help="seconds to wait for another run to finish")
+    p.add_argument("--wait", type=float, default=1500, help="seconds to wait for another run to finish")
     p.add_argument("--log", default="hidden_run.log")
     p.add_argument("--cwd", default=None)
     p.add_argument("command", nargs=argparse.REMAINDER)
