@@ -1,0 +1,46 @@
+name: Vulkan validation
+
+# Plays through the test scenes on a software GPU with the Khronos validation
+# layer and fails if the renderer breaks a rule of the Vulkan specification.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fabric-1_21_11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers vulkan-validationlayers libopenal1
+      - run: ./gradlew :fabric-1.21.11:writeLaunchArgs
+      - name: Run the test scenes
+        working-directory: fabric-1.21.11
+        env:
+          VK_LAYER_ENABLES: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+        run: |
+          mkdir -p run-ci && cd run-ci
+          sed -e 's/^graphicsPreset:.*/graphicsPreset:"custom"/' -e 's/^renderDistance:.*/renderDistance:5/' ../../tools/harness-options.txt > options.txt
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" java -Xmx3G -Dpyroclast.validation=true \
+            -Dharness.mode=shots -Dharness.output=out @../build/launch.args --width 854 --height 480 > run.log 2>&1 || echo "exit code $?" | tee -a run.log
+      - name: Check the log
+        working-directory: fabric-1.21.11/run-ci
+        run: |
+          grep -aE "Pyroclast|Harness|Exception|Caused by|exit code" run.log | cut -c1-600 | head -80
+          test -f out/inventory.png
+          ! grep -aE "VUID-|SYNC-HAZARD|UNASSIGNED-" run.log > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-1.21.11
+          path: |
+            fabric-1.21.11/run-ci/run.log
+            fabric-1.21.11/run-ci/out
