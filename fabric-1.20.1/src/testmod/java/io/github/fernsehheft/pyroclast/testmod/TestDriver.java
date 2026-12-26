@@ -17,7 +17,6 @@ import net.minecraft.client.CloudStatus;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
@@ -68,7 +67,8 @@ public final class TestDriver {
 	private TestDriver() {}
 
 	static {
-		STEPS.add((mc, t) -> mc.screen instanceof TitleScreen && mc.getOverlay() == null && t > 40);
+		// Other mods may replace the title screen.
+		STEPS.add((mc, t) -> mc.screen != null && mc.getOverlay() == null && t > 40);
 		shot("title");
 		STEPS.add((mc, t) -> {
 			mc.options.cloudStatus().set(CloudStatus.OFF);
@@ -121,6 +121,17 @@ public final class TestDriver {
 		});
 		wait(10);
 		shot("inventory");
+		STEPS.add((mc, t) -> {
+			mc.setScreen(null);
+			OpenGlMod.active = true;
+			return true;
+		});
+		wait(5);
+		shot("opengl-mod");
+		STEPS.add((mc, t) -> {
+			OpenGlMod.active = false;
+			return true;
+		});
 		STEPS.add((mc, t) -> {
 			mc.setScreen(null);
 			mc.options.graphicsMode().set(GraphicsStatus.FABULOUS);

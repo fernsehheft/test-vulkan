@@ -68,6 +68,20 @@ tasks.register('writeTestClientArgs') {
     }
 }
 
+// The test driver as a jar for a normal launcher, to run the scenes together with other mods.
+def testmodJar = tasks.register('testmodJar', Jar) {
+    from sourceSets.testmod.output
+    archiveClassifier = 'testmod-dev'
+    destinationDirectory = layout.buildDirectory.dir('testmod')
+}
+tasks.register('remapTestmodJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = testmodJar.flatMap { it.archiveFile }
+    archiveClassifier = 'testmod'
+    destinationDirectory = layout.buildDirectory.dir('testmod')
+    classpath.from sourceSets.testmod.compileClasspath, sourceSets.main.output
+    addNestedDependencies = false
+}
+
 processResources {
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') { expand version: project.version }
