@@ -40,8 +40,10 @@ it in `backend/` and creates the window without an OpenGL context.
 - Images keep OpenGL's bottom-up row order; only presenting flips them.
 
 `src/harness` is a second mod, only for development, that visits fixed scenes,
-takes screenshots and measures frame times. `validate.yml` runs it on a software
-GPU with the Vulkan validation layer for every push.
+takes screenshots and measures frame times. `validate.yml` can run
+it on a software GPU with the Vulkan validation layer when started by hand;
+pushes start no tests. `release.yml` publishes a version once when `mod_version`
+in `gradle.properties` is raised on `main`.
 
 ## Minecraft 1.20.1
 

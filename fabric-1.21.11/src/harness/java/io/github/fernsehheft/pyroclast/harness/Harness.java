@@ -36,10 +36,11 @@ import org.slf4j.LoggerFactory;
  */
 public final class Harness {
     private static final Logger LOGGER = LoggerFactory.getLogger("Harness");
-    private static final String WORLD = "harness";
+    /** Name of the world folder. With the mode "watch" it can be any existing world, which is then left as it is. */
+    private static final String WORLD = System.getProperty("harness.world", "harness");
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "dimensions", "opengl", "mods", "fullscreen", "soak" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "dimensions", "opengl", "mods", "fullscreen", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -90,6 +91,10 @@ public final class Harness {
             }
         });
         steps.add(new Step(() -> mc.player != null && mc.level != null && mc.screen == null, 2400));
+        if (MODE.contains("watch")) {
+            watch(mc);
+            return;
+        }
         commands(mc, "gamemode creative @a", "gamerule send_command_feedback false", "gamerule advance_time false", "gamerule advance_weather false", "time set 6000",
                 "weather clear", "tp @a 0.5 110 0.5 0 20", "gamemode spectator @a");
         settle(mc);
@@ -140,16 +145,35 @@ public final class Harness {
         if (MODE.contains("bench")) {
             commands(mc, "tp @a 0.5 110 0.5 0 15");
             settle(mc);
-            run(() -> {
-                benchmarking = true;
-                benchStart = System.nanoTime();
-                lastFrame = 0;
-                frames = 0;
-                OS.getCpuLoad();
-                OS.getProcessCpuLoad();
-            });
-            steps.add(new Step(() -> !benchmarking, Integer.MAX_VALUE));
+            bench();
         }
+        pause(10);
+        run(mc::stop);
+    }
+
+    private static void bench() {
+        run(() -> {
+            benchmarking = true;
+            benchStart = System.nanoTime();
+            lastFrame = 0;
+            frames = 0;
+            OS.getCpuLoad();
+            OS.getProcessCpuLoad();
+        });
+        steps.add(new Step(() -> !benchmarking, Integer.MAX_VALUE));
+    }
+
+    /** Joins a world like a player would and shows how the frame rate develops while the terrain loads. */
+    private static void watch(Minecraft mc) {
+        int samples = Integer.getInteger("harness.watch", 60) / 5;
+        for (int i = 0; i < samples; i++) {
+            pause(100);
+            run(() -> LOGGER.info("Watch: {} fps, {} sections, compiling {}, {} entities, server tick {} ms, cpu game {} all {}", mc.getFps(),
+                    mc.levelRenderer.countRenderedSections(), !mc.levelRenderer.getSectionRenderDispatcher().isQueueEmpty(), mc.level.getEntityCount(),
+                    mc.getSingleplayerServer().getAverageTickTimeNanos() / 1_000_000, Math.round(OS.getProcessCpuLoad() * 100), Math.round(OS.getCpuLoad() * 100)));
+        }
+        shot(mc, "watch");
+        bench();
         pause(10);
         run(mc::stop);
     }

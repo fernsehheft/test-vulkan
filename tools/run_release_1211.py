@@ -42,7 +42,7 @@ def prepare(run, mods, options=(), arguments=()):
     assets = re.search(r"--assetsDir\s+(.+)", config).group(1).strip()
     args = [*options, "-cp", os.pathsep.join(libraries + [str(mappings), str(cache / "minecraft-client.jar")]),
             "net.fabricmc.loader.impl.launch.knot.KnotClient", "--version", "1.21.11", "--accessToken", "0", "--username", "Tester",
-            "--gameDir", ".", "--assetIndex", index, "--assetsDir", assets, "--width", "1280", "--height", "720", *arguments]
+            "--gameDir", str(run), "--assetIndex", index, "--assetsDir", assets, "--width", "1280", "--height", "720", *arguments]
     (run / "java.args").write_text("\n".join('"' + x.replace("\\", "/") + '"' for x in args))
 
 

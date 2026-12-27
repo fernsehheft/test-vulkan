@@ -29,7 +29,7 @@ final class ModTour {
     private static final Logger LOGGER = LoggerFactory.getLogger("Harness");
 
     static void script(Minecraft mc) {
-        Harness.commands(mc, "gamemode survival @a", "effect give @a minecraft:night_vision 1000", "effect give @a minecraft:speed 1000",
+        Harness.commands(mc, "gamemode survival @a", "effect give @a minecraft:night_vision 1000 0 true", "effect give @a minecraft:speed 1000 0 true",
                 "fill -4 109 -4 4 109 8 minecraft:stone", "setblock 2 110 3 minecraft:chest", "setblock -2 110 3 minecraft:furnace",
                 "setblock 0 110 4 minecraft:oak_sign", "give @a minecraft:diamond_sword[enchantments={sharpness:1}]",
                 "give @a minecraft:shulker_box", "give @a minecraft:bread 12", "give @a minecraft:filled_map",
