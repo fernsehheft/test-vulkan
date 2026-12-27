@@ -17,6 +17,9 @@ import net.minecraft.client.CloudStatus;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.VideoSettingsScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -164,6 +167,8 @@ public final class TestDriver {
 		wait(5);
 		shot("creeper-effect");
 		extras();
+		String pack = System.getProperty("testmod.menu");
+		if (pack != null) menu(pack);
 		window();
 	}
 
@@ -250,6 +255,55 @@ public final class TestDriver {
 		dimension("the_end", 60, 90, 0);
 		commands("execute in minecraft:overworld run tp @s 0 151 -4 0 10", "weather clear");
 		wait(60);
+	}
+
+	/** Uses the buttons of the shader pack menu: opens the options, turns the pack off, and on again. */
+	private static void menu(String pack) {
+		video();
+		shot("menu-video");
+		press("Shader Packs...");
+		shot("menu-packs");
+		press("Pack Options...");
+		shot("menu-options");
+		press("Done");
+		press("No Shader Pack");
+		world("menu-pack-off");
+		video();
+		press("Shader Packs...");
+		press(pack);
+		world("menu-pack-on");
+	}
+
+	private static void video() {
+		STEPS.add((mc, t) -> {
+			mc.setScreen(new VideoSettingsScreen(null, mc.options));
+			return true;
+		});
+		wait(10);
+	}
+
+	private static void world(String name) {
+		STEPS.add((mc, t) -> {
+			mc.setScreen(null);
+			return true;
+		});
+		wait(20);
+		terrain();
+		shot(name);
+	}
+
+	private static void press(String label) {
+		STEPS.add((mc, t) -> {
+			for (var child : mc.screen.children()) {
+				if (child instanceof Button button && button.active && button.getMessage().getString().equals(label)) {
+					button.onPress();
+					return true;
+				}
+			}
+			LOGGER.error("[testmod] there is no button {}", label);
+			return true;
+		});
+		wait(10);
 	}
 
 	private static void dimension(String name, int x, int y, int z) {

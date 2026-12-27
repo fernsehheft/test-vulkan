@@ -14,9 +14,13 @@ import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -41,7 +45,7 @@ public final class Harness {
     private static final String WORLD = System.getProperty("harness.world", "harness");
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "dimensions", "opengl", "mods", "fullscreen", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "menu", "dimensions", "opengl", "mods", "fullscreen", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -125,6 +129,7 @@ public final class Harness {
         }
         if (MODE.contains("extras")) extras(mc);
         if (MODE.contains("dimensions")) dimensions(mc);
+        if (MODE.contains("menu")) menu(mc);
         if (MODE.contains("opengl")) {
             commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 0 0");
             settle(mc);
@@ -224,6 +229,39 @@ public final class Harness {
         run(() -> mc.reloadResourcePacks().thenRun(() -> reloaded[0] = true));
         steps.add(new Step(() -> reloaded[0] && mc.getOverlay() == null, 2400));
         settle(mc);
+    }
+
+    /** Uses the buttons of the shader pack menu: opens the options, turns the pack off, and on again. */
+    private static void menu(Minecraft mc) {
+        commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 180 10");
+        run(() -> mc.setScreen(new VideoSettingsScreen(null, mc, mc.options)));
+        pause(10);
+        shot(mc, "menu_video");
+        press(mc, "Shader Packs...");
+        shot(mc, "menu_packs");
+        press(mc, "Pack Options...");
+        shot(mc, "menu_options");
+        press(mc, "Done");
+        press(mc, "No Shader Pack");
+        run(() -> mc.setScreen(null));
+        settle(mc);
+        shot(mc, "menu_pack_off");
+        run(() -> Shaders.select(Shaders.library().selected(), true));
+        settle(mc);
+        shot(mc, "menu_pack_on");
+    }
+
+    private static void press(Minecraft mc, String label) {
+        run(() -> {
+            for (GuiEventListener child : mc.screen.children()) {
+                if (child instanceof Button button && button.active && button.getMessage().getString().equals(label)) {
+                    button.onPress(new KeyEvent(0, 0, 0));
+                    return;
+                }
+            }
+            LOGGER.error("There is no button {}", label);
+        });
+        pause(10);
     }
 
     /** Flies through new terrain for a while, to find leaks and crashes that need time. */
