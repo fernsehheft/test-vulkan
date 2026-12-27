@@ -1,0 +1,77 @@
+package io.github.fernsehheft.pyroclast.backend;
+
+import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
+
+import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.SectionBuffers;
+import net.minecraft.client.renderer.chunk.SectionMesh;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Everything needed to draw one mesh of a section, close together in memory. Finding it out from the game's objects
+ * takes many steps, and while the camera turns that happens for thousands of sections in every frame.
+ */
+public final class SectionDraws {
+    private static final ChunkSectionLayer[] LAYERS = ChunkSectionLayer.values();
+
+    /** A mesh that keeps its draws until its buffers change. */
+    public interface Holder {
+        SectionDraws pyroclast$draws();
+    }
+
+    /** The part of the mesh in one layer. Without an index buffer it uses the shared quad indices. */
+    record Part(int layer, VulkanBuffer vertices, int firstVertex, @Nullable VulkanBuffer indices, int firstIndex, int indexType, int indexCount,
+            @Nullable Part next) {}
+
+    /** The last submission that draws a whole set of meshes. */
+    static final class Use {
+        long serial;
+    }
+
+    final @Nullable Part first;
+    final boolean translucent;
+    final boolean blockEntities;
+    Use camera;
+    /** The same for the shadows of a shader pack. */
+    Use shadow;
+
+    public SectionDraws(SectionMesh mesh) {
+        Part part = null;
+        for (int l = LAYERS.length - 1; l >= 0; l--) {
+            SectionBuffers buffers = mesh.getBuffers(LAYERS[l]);
+            if (buffers == null) continue;
+            VulkanGpuBuffer vertex = (VulkanGpuBuffer) buffers.getVertexBuffer();
+            VulkanGpuBuffer index = (VulkanGpuBuffer) buffers.getIndexBuffer();
+            int type = index == null ? 0 : VulkanConst.indexType(buffers.getIndexType());
+            part = new Part(l, vertex.memory, (int) (vertex.base / VulkanDevice.ARENA_ALIGNMENT), index == null ? null : index.memory,
+                    index == null ? 0 : (int) (index.base / (type == VK_INDEX_TYPE_UINT16 ? 2 : 4)), type, buffers.getIndexCount(), part);
+            keep(vertex);
+            if (index != null) keep(index);
+        }
+        first = part;
+        translucent = mesh.hasTranslucentGeometry();
+        blockEntities = !mesh.getRenderableBlockEntities().isEmpty();
+    }
+
+    private void keep(VulkanGpuBuffer buffer) {
+        // The buffer may still be in use from before the mesh changed.
+        if (buffer.draws != null) {
+            camera = later(camera, buffer.draws.camera);
+            shadow = later(shadow, buffer.draws.shadow);
+        }
+        buffer.draws = this;
+    }
+
+    private static Use later(@Nullable Use a, @Nullable Use b) {
+        return a == null || b != null && b.serial > a.serial ? b : a;
+    }
+
+    long lastUse() {
+        return Math.max(camera == null ? 0 : camera.serial, shadow == null ? 0 : shadow.serial);
+    }
+
+    static @Nullable SectionDraws of(SectionMesh mesh) {
+        return mesh instanceof Holder holder ? holder.pyroclast$draws() : null;
+    }
+}

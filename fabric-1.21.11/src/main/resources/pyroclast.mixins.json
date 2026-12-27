@@ -2,6 +2,22 @@
   "required": true,
   "package": "io.github.fernsehheft.pyroclast.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["BufferBuilderMixin", "ChunkSectionsToRenderMixin", "GameRendererMixin", "GlDeviceMixin", "LevelRendererMixin", "RenderSectionRegionMixin", "RenderSystemMixin", "SectionCompilerMixin", "SkyRendererMixin", "VertexFormatMixin", "VideoSettingsScreenMixin", "WindowMixin"],
+  "client": [
+    "BufferBuilderMixin",
+    "ChunkSectionsToRenderMixin",
+    "CompiledSectionMeshMixin",
+    "GameRendererMixin",
+    "GlDeviceMixin",
+    "LevelRendererMixin",
+    "RenderSectionMixin",
+    "RenderSectionRegionMixin",
+    "RenderSystemMixin",
+    "SectionCompilerMixin",
+    "SkyRendererMixin",
+    "VertexFormatMixin",
+    "VideoSettingsScreenMixin",
+    "VisibleSectionsMixin",
+    "WindowMixin"
+  ],
   "injectors": { "defaultRequire": 1 }
 }

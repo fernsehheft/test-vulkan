@@ -26,6 +26,8 @@ final class VulkanGpuBuffer extends GlBuffer {
     private long closedSerial;
     /** Serial of the last submission that uses this buffer in the main command buffer. */
     long usedSerial;
+    /** Set if the buffer is drawn as terrain. Recording the use of every single buffer would cost too much. */
+    SectionDraws draws;
     /** Serial of the last submission that fills this buffer in the upload command buffer. */
     long uploadSerial;
 
@@ -73,9 +75,13 @@ final class VulkanGpuBuffer extends GlBuffer {
         return closed && closedSerial != device.commands.currentSerial();
     }
 
+    long lastUse() {
+        return draws == null ? usedSerial : Math.max(usedSerial, draws.lastUse());
+    }
+
     /** True when no submitted or recorded GPU work still refers to this buffer. */
     boolean isIdle() {
-        return device.commands.isComplete(usedSerial) && device.commands.isComplete(uploadSerial);
+        return device.commands.isComplete(lastUse()) && device.commands.isComplete(uploadSerial);
     }
 
     @Override

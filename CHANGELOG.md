@@ -4,6 +4,30 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.3.1
+
+- 1.21.11: Higher frame rate, above all with many visible chunks. The terrain is
+  only prepared again when something changes, instead of in every frame.
+- 1.20.1: No changes.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** once each for 10 seconds in a world with a modpack of about 30 mods,
+1920x1080, on a Ryzen 5 5600G and an RTX 3060, with other programs running:
+864 FPS at render distance 15 (0.2.1: 579, OpenGL: 228), and 295 FPS at render
+distance 32 (OpenGL: 77). A later run at distance 32 with more load from other
+programs reached 215 FPS.
+
+**Tested** on the same computer only, not on AMD or Intel graphics cards:
+pictures compared with OpenGL in all three dimensions, flying through new
+terrain, and a small shader pack. Not tested: the Vulkan validation layer, and
+large shader packs with this version.
+
+**Known limits:** see 0.3.0.
+
 ## 0.3.0
 
 - Shader packs in the OptiFine/Iris format now work, without Sodium or Iris.

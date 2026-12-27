@@ -65,7 +65,11 @@ public final class Harness {
 
     public static void tick(Minecraft mc) {
         if (!started) {
-            if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null) return;
+            if (mc.screen == null || mc.getOverlay() != null) return;
+            // Other mods may show their own screen first, for example about an update.
+            if (!(mc.screen instanceof TitleScreen) && ++stepTicks < 100) return;
+            LOGGER.info("Starting from {}", mc.screen.getClass().getName());
+            stepTicks = 0;
             started = true;
             script(mc);
         }
@@ -314,6 +318,10 @@ public final class Harness {
         steps.add(current);
         plan.run();
         steps.addAll(rest);
+    }
+
+    static boolean isMeasuring() {
+        return benchmarking;
     }
 
     static void run(Runnable action) {

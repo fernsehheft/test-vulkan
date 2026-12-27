@@ -425,7 +425,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
     private void copy(long source, long sourceOffset, VulkanGpuBuffer target, long offset, long size) {
         long serial = commands.currentSerial();
         VkCommandBuffer cmd;
-        if (target.usedSerial == serial) {
+        if (target.lastUse() == serial) {
             // Earlier draws in this frame read the old contents, so order matters.
             endRendering();
             cmd = commands.cmd();

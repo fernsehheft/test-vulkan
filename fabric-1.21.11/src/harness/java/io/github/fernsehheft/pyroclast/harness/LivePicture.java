@@ -15,7 +15,8 @@ import org.slf4j.LoggerFactory;
  * Lets another program show what a hidden test is doing. The environment variable
  * {@code TEST_LIVE_PICTURE} names a PNG file, which is replaced every few seconds
  * while a file of the same name with {@code .wanted} appended is kept fresh.
- * Nothing is read back from the GPU when nobody is watching.
+ * Nothing is read back from the GPU when nobody is watching or while the frame
+ * rate is being measured.
  */
 public final class LivePicture {
     private static final String FILE = System.getenv("TEST_LIVE_PICTURE");
@@ -28,7 +29,7 @@ public final class LivePicture {
 
     /** Called once per frame. */
     public static void frame(Minecraft mc) {
-        if (FILE == null || FILE.isEmpty() || System.nanoTime() - last < INTERVAL || busy.get()) return;
+        if (FILE == null || FILE.isEmpty() || Harness.isMeasuring() || System.nanoTime() - last < INTERVAL || busy.get()) return;
         last = System.nanoTime();
         try {
             long asked = Files.getLastModifiedTime(Path.of(FILE + ".wanted")).toMillis();

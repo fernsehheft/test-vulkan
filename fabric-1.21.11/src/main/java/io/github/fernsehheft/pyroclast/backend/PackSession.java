@@ -73,7 +73,7 @@ public final class PackSession {
     PackSession(VulkanDevice device, ShaderPack pack) {
         this.device = device;
         this.pack = pack;
-        this.shadowTerrain = new TerrainRenderer(device);
+        this.shadowTerrain = new TerrainRenderer(device, true);
     }
 
     private World world(String dimension) {

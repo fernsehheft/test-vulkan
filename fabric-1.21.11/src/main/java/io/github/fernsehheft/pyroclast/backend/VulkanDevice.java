@@ -100,7 +100,7 @@ public final class VulkanDevice extends GlDevice {
         this.vertexArena = new BufferArena(context, VulkanConst.bufferUsage(GpuBuffer.USAGE_VERTEX), ARENA_BLOCK_SIZE);
         this.indexArena = new BufferArena(context, VulkanConst.bufferUsage(GpuBuffer.USAGE_INDEX), ARENA_BLOCK_SIZE / 4);
         this.encoder = new VulkanCommandEncoder(this);
-        this.terrain = new TerrainRenderer(this);
+        this.terrain = new TerrainRenderer(this, false);
         GLFW.glfwSetWindowSizeLimits(window, -1, -1, context.maxTextureSize, context.maxTextureSize);
         VulkanTexture missing = (VulkanTexture) createTexture("Missing", GpuTexture.USAGE_TEXTURE_BINDING, TextureFormat.RGBA8, 1, 1, 1, 1);
         this.missingTexture = new VulkanTextureView(this, missing, 0, 1);
