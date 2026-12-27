@@ -5,7 +5,9 @@ import io.github.fernsehheft.pyroclast.core.gl.GlFunctionTable;
 import io.github.fernsehheft.pyroclast.core.gl.Gpu;
 import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,6 +20,7 @@ final class OpenGlBridge {
     private static @Nullable VulkanCommandEncoder encoder;
     /** The game's textures that a mod has asked an OpenGL name for. */
     private static final List<VulkanTexture> ADOPTED = new ArrayList<>();
+    private static final Map<Integer, VulkanTexture> BY_NAME = new HashMap<>();
 
     private OpenGlBridge() {}
 
@@ -36,12 +39,21 @@ final class OpenGlBridge {
 
     static int adopt(VulkanTexture texture) {
         ADOPTED.add(texture);
-        return VkGl.adoptTexture(texture.image);
+        int name = VkGl.adoptTexture(texture.image);
+        BY_NAME.put(name, texture);
+        return name;
     }
 
     static void release(VulkanTexture texture, int name) {
         ADOPTED.remove(texture);
+        BY_NAME.remove(name);
         VkGl.releaseTexture(name);
+    }
+
+    /** The texture of the game that OpenGL has bound to a unit, or null. */
+    static @Nullable VulkanTexture bound(int unit) {
+        int name = VkGl.textureName(unit);
+        return name == 0 ? null : BY_NAME.get(name);
     }
 
     /** Ends OpenGL's turn. Returns the textures it may have used. */

@@ -26,6 +26,7 @@ final class VulkanTexture extends GlTexture {
     boolean unsettled;
     /** Name for the OpenGL calls of other mods, or 0 if none has asked for it. */
     private int openGlName;
+    private long wholeView;
     private @Nullable Map<Framebuffer, Integer> framebuffers;
 
     private record Framebuffer(int depthName, int mip) {}
@@ -48,6 +49,12 @@ final class VulkanTexture extends GlTexture {
     long attachmentView(int mip) {
         if (attachmentViews[mip] == NULL) attachmentViews[mip] = image.createView(VK_IMAGE_VIEW_TYPE_2D, mip, 1);
         return attachmentViews[mip];
+    }
+
+    /** A view of everything, for OpenGL calls of mods, which do not know views. */
+    long wholeView() {
+        if (wholeView == NULL) wholeView = image.createView(isCube() ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, 0, image.mipLevels);
+        return wholeView;
     }
 
     @Override
@@ -103,6 +110,7 @@ final class VulkanTexture extends GlTexture {
             for (long view : attachmentViews) {
                 if (view != NULL) vkDestroyImageView(device.context.device, view, null);
             }
+            if (wholeView != NULL) vkDestroyImageView(device.context.device, wholeView, null);
             image.destroy();
         });
     }

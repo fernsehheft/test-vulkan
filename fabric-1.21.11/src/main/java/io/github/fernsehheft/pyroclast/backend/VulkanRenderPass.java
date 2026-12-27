@@ -1,12 +1,15 @@
 package io.github.fernsehheft.pyroclast.backend;
 
+import static org.lwjgl.opengl.GL13.GL_TEXTURE0;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.system.MemoryUtil.memGetInt;
 import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.UniformType;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
@@ -14,8 +17,10 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import io.github.fernsehheft.pyroclast.core.shaderpack.GpuProgram;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
@@ -24,7 +29,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 final class VulkanRenderPass implements RenderPass {
-    private record Texture(VulkanTextureView view, VulkanSampler sampler) {}
+    private record Texture(VulkanTexture texture, long view, VulkanSampler sampler) {}
 
     private final VulkanDevice device;
     private final VulkanCommandEncoder encoder;
@@ -85,8 +90,12 @@ final class VulkanRenderPass implements RenderPass {
     @Override
     public void bindTexture(String name, @Nullable GpuTextureView view, @Nullable GpuSampler sampler) {
         if (view == null || sampler == null) textures.remove(name);
-        else textures.put(name, new Texture((VulkanTextureView) view, (VulkanSampler) sampler));
+        else textures.put(name, texture((VulkanTextureView) view, (VulkanSampler) sampler));
         resourcesDirty = true;
+    }
+
+    private static Texture texture(VulkanTextureView view, VulkanSampler sampler) {
+        return new Texture(view.texture, view.handle, sampler);
     }
 
     @Override
@@ -151,28 +160,77 @@ final class VulkanRenderPass implements RenderPass {
         requireOpen();
         if (draws.isEmpty()) return;
         boolean first = true;
-        UniformUploader uploader = this::pushUniform;
+        // Whatever changes the bindings during the loop makes the next draw bind everything again.
+        UniformUploader uploader = (name, slice) -> {
+            uniforms.put(name, slice);
+            if (!resourcesDirty) pushUniform(name, slice);
+        };
+        @Nullable String[] units = null;
+        Map<String, Texture> ownTextures = null;
         for (Draw<T> draw : draws) {
             BiConsumer<T, UniformUploader> uniformUploader = draw.uniformUploaderConsumer();
+            if (uniformUploader != null && units == null) {
+                units = clearTextureUnits();
+                ownTextures = new HashMap<>(textures);
+            }
             if (first) {
                 // The first draw also binds everything the draws have in common.
                 if (uniformUploader != null) uniformUploader.accept(argument, uniforms::put);
                 resourcesDirty = true;
-                if (pack == null && !prepare()) return;
                 first = false;
             } else if (uniformUploader != null) {
                 uniformUploader.accept(argument, pack == null ? uploader : uniforms::put);
             }
+            if (uniformUploader != null) useTextureUnits(units);
             indexBuffer = (VulkanGpuBuffer) (draw.indexBuffer() == null ? sharedIndices : draw.indexBuffer());
             VertexFormat.IndexType type = draw.indexType() == null ? sharedType : draw.indexType();
             indexType = type == null ? VertexFormat.IndexType.SHORT : type;
             vertexBuffer = (VulkanGpuBuffer) draw.vertexBuffer();
-            if (pack != null && !prepare()) return;
+            if ((pack != null || resourcesDirty || interruptions != encoder.interruptions) && !prepare()) break;
             if (!bindVertexBuffer() || !bindIndexBuffer()) continue;
             vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), 0, 0);
         }
-        // The per-draw uniforms were changed behind the map's back.
+        if (ownTextures != null) {
+            textures.clear();
+            textures.putAll(ownTextures);
+        }
         resourcesDirty = true;
+    }
+
+    /**
+     * Mods may bind the texture of a single draw with OpenGL, although the draws belong to a render pass of the game.
+     * Unbinds everything first to notice that, and returns the sampler that belongs to each texture unit.
+     */
+    private @Nullable String[] clearTextureUnits() {
+        List<String> names = new ArrayList<>();
+        // The game numbers them in this order.
+        for (RenderPipeline.UniformDescription uniform : pipeline.info.getUniforms()) {
+            if (uniform.type() == UniformType.TEXEL_BUFFER && uses(uniform.name())) names.add(null);
+        }
+        for (String sampler : pipeline.info.getSamplers()) {
+            if (!uses(sampler)) continue;
+            GlStateManager._activeTexture(GL_TEXTURE0 + names.size());
+            GlStateManager._bindTexture(0);
+            names.add(sampler);
+        }
+        return names.toArray(new String[0]);
+    }
+
+    private boolean uses(String name) {
+        for (ShaderTranslator.Resource resource : pipeline.resources) {
+            if (resource.name().equals(name)) return true;
+        }
+        return false;
+    }
+
+    private void useTextureUnits(@Nullable String[] units) {
+        for (int unit = 0; unit < units.length; unit++) {
+            VulkanTexture bound = units[unit] == null ? null : OpenGlBridge.bound(unit);
+            Texture now = bound == null ? null : textures.get(units[unit]);
+            if (bound == null || now != null && now.texture == bound) continue;
+            textures.put(units[unit], new Texture(bound, bound.wholeView(), now == null ? device.missingSampler : now.sampler));
+            resourcesDirty = true;
+        }
     }
 
     /**
@@ -263,11 +321,10 @@ final class VulkanRenderPass implements RenderPass {
                 switch (resource.kind()) {
                     case SAMPLER -> {
                         Texture texture = textures.get(resource.name());
-                        VulkanTextureView view = texture == null ? device.missingTexture : texture.view;
-                        VulkanSampler sampler = texture == null ? device.missingSampler : texture.sampler;
-                        view.texture.usedSerial = serial;
+                        if (texture == null) texture = texture(device.missingTexture, device.missingSampler);
+                        texture.texture.usedSerial = serial;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
-                                .imageView(view.handle).sampler(sampler.handle).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                                .imageView(texture.view).sampler(texture.sampler.handle).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
                     }
                     case UNIFORM_BUFFER, STORAGE_BUFFER -> write.pBufferInfo(bufferInfo(stack, uniform(resource.name())));
                     case TEXEL_BUFFER -> {
@@ -286,8 +343,8 @@ final class VulkanRenderPass implements RenderPass {
     GpuProgram.@Nullable Sampled sampled(String name) {
         Texture texture = textures.get(name);
         if (texture == null) return null;
-        texture.view.texture.usedSerial = serial;
-        return new GpuProgram.Sampled(texture.view.handle, texture.sampler.handle, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        texture.texture.usedSerial = serial;
+        return new GpuProgram.Sampled(texture.view, texture.sampler.handle, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     GpuBufferSlice uniform(String name) {

@@ -165,6 +165,11 @@ public final class VkGl {
 		Gpu.setExternalScope(enter);
 	}
 
+	/** The name of the 2D texture bound to a unit, or 0. */
+	public static int textureName(int unit) {
+		return unit < TEXTURE_UNITS && units[unit] != null ? units[unit].name : 0;
+	}
+
 	/** Finishes all OpenGL work, so that someone else can record into the command buffer. */
 	public static void suspend() {
 		Gpu.suspend();
