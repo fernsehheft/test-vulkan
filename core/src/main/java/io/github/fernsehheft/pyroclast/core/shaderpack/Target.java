@@ -32,6 +32,11 @@ final class Target {
         return new Target(ctx, VK_FORMAT_D32_SFLOAT, false, false, width, height, 1, mips, false);
     }
 
+    /** An image for a finished picture. */
+    static Target color(VulkanContext ctx, int format, int width, int height) {
+        return new Target(ctx, format, false, false, width, height, 1, false, false);
+    }
+
     private Target(VulkanContext ctx, int format, boolean opaque, boolean integer, int width, int height, int depth, boolean mips, boolean storage) {
         this.ctx = ctx;
         this.integer = integer;

@@ -123,7 +123,7 @@ public final class Shaders {
             session.values.modelView.set(modelView);
             session.values.projection.set(projection);
             GameValues.update(session.values, camera, partialTick, fogColor);
-            session.begin(dimension(), seconds, skyAngle, fogColor);
+            session.begin(dimension(), library().upscaling(), seconds, skyAngle, fogColor);
             Vec3 position = camera.position();
             if (sections != null && session.hasShadow()) {
                 boolean drawEntities = session.pack.properties().flag("shadowEntities", true);

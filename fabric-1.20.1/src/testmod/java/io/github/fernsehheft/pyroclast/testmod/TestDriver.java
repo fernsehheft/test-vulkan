@@ -68,7 +68,7 @@ public final class TestDriver {
 		boolean run(Minecraft mc, int ticks) throws IOException;
 	}
 
-	private static final List<Step> STEPS = new ArrayList<>();
+	static final List<Step> STEPS = new ArrayList<>();
 	private static int step;
 	private static int ticks;
 	private static final StringBuilder results = new StringBuilder();
@@ -133,6 +133,7 @@ public final class TestDriver {
 			return true;
 		});
 		else if (MENU_ONLY) menu(System.getProperty("testmod.menu"));
+		else if (Boolean.getBoolean("testmod.upscaling")) UpscalingScenes.plan();
 		else if (COMMANDS == null) vanilla();
 		else mods();
 	}
@@ -329,7 +330,7 @@ public final class TestDriver {
 		wait(10);
 	}
 
-	private static void press(String label) {
+	static void press(String label) {
 		STEPS.add((mc, t) -> {
 			for (var child : mc.screen.children()) {
 				if (child instanceof Button button && button.active && button.getMessage().getString().equals(label)) {
@@ -455,12 +456,12 @@ public final class TestDriver {
 		});
 	}
 
-	private static void wait(int count) {
+	static void wait(int count) {
 		STEPS.add((mc, t) -> t >= count);
 	}
 
 	/** Waits until no more chunks arrive and the visible terrain has stopped changing. */
-	private static void terrain() {
+	static void terrain() {
 		int[] quiet = {0};
 		int[] loaded = {0};
 		STEPS.add((mc, t) -> {
@@ -481,7 +482,7 @@ public final class TestDriver {
 		});
 	}
 
-	private static void measure(String name) {
+	static void measure(String name) {
 		if (SECONDS <= 0) return;
 		STEPS.add((mc, t) -> {
 			if (t == 0) {

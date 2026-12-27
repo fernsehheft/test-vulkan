@@ -38,6 +38,8 @@ final class PackTextures {
     /** What the pack sets for each kind of program and sampler, empty for nothing. */
     private final Map<String, Map<String, String>> descriptions = new HashMap<>();
 
+    private final Map<Float, Long> blockSamplers = new HashMap<>();
+
     PackTextures(VulkanContext ctx, Commands commands, ShaderPack pack, int noiseSize, GameTextures game) {
         this.ctx = ctx;
         this.commands = commands;
@@ -57,6 +59,20 @@ final class PackTextures {
                         .magFilter(filter).minFilter(filter).mipmapMode(k.linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
                         .addressModeU(wrap).addressModeV(wrap).addressModeW(wrap)
                         .compareEnable(k.compare).compareOp(VK_COMPARE_OP_LESS_OR_EQUAL).maxLod(k.mips ? VK_LOD_CLAMP_NONE : 0), null, handle), "vkCreateSampler");
+                return handle.get(0);
+            }
+        });
+    }
+
+    /** Like the one the game uses for blocks, but with another choice of mip levels. */
+    long blockSampler(float bias) {
+        return blockSamplers.computeIfAbsent(bias, b -> {
+            try (MemoryStack stack = stackPush()) {
+                LongBuffer handle = stack.mallocLong(1);
+                VulkanException.check(vkCreateSampler(ctx.device, VkSamplerCreateInfo.calloc(stack).sType$Default()
+                        .magFilter(VK_FILTER_NEAREST).minFilter(VK_FILTER_NEAREST).mipmapMode(VK_SAMPLER_MIPMAP_MODE_LINEAR)
+                        .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                        .addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).mipLodBias(b).maxLod(VK_LOD_CLAMP_NONE), null, handle), "vkCreateSampler");
                 return handle.get(0);
             }
         });
@@ -198,6 +214,9 @@ final class PackTextures {
 
     void close() {
         textures.values().forEach(t -> t.target.release(commands));
-        commands.defer(() -> samplers.values().forEach(s -> vkDestroySampler(ctx.device, s, null)));
+        commands.defer(() -> {
+            samplers.values().forEach(s -> vkDestroySampler(ctx.device, s, null));
+            blockSamplers.values().forEach(s -> vkDestroySampler(ctx.device, s, null));
+        });
     }
 }

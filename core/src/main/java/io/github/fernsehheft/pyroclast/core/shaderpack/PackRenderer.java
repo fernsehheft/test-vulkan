@@ -103,8 +103,13 @@ public final class PackRenderer {
     private final Map<String, VulkanBuffer> storage = new HashMap<>();
     private final ArrayDeque<Readback> readbacks = new ArrayDeque<>();
     private final ArrayDeque<VulkanBuffer> freeReadbacks = new ArrayDeque<>();
+    /** What the pack draws. With upscaling, this is smaller than the window. */
     private int width;
     private int height;
+    private Upscaling upscaling = Upscaling.OFF;
+    private Upscaler upscaler;
+    /** The picture of the pack before it is enlarged. */
+    private Target small;
     private boolean isSetUp;
     private long version;
     private float[] fogColor = {0, 0, 0, 1};
@@ -507,6 +512,16 @@ public final class PackRenderer {
         return phase != Phase.PASSES;
     }
 
+    /** What to add to the mip level of the game's textures, so that they stay as sharp as without upscaling. */
+    public float mipBias() {
+        return (float) (-Math.log(upscaling.factor) / Math.log(2));
+    }
+
+    /** A sampler for the texture with all blocks, or 0 if the game's own is right. */
+    public long blockSampler() {
+        return upscaling == Upscaling.OFF ? 0 : textures.blockSampler(mipBias());
+    }
+
     /** The command buffer that {@link #use} recorded to. */
     public VkCommandBuffer cmd() {
         return cmd;
@@ -574,14 +589,18 @@ public final class PackRenderer {
     /**
      * Starts a frame. The game has set its uniform values and the matrices of {@link #values} before.
      *
+     * @param width    of the window
      * @param skyAngle the position of the sun from 0 (noon) to 1
      */
-    public void begin(int width, int height, double seconds, float skyAngle, float[] fogColor) {
+    public void begin(int width, int height, Upscaling upscaling, double seconds, float skyAngle, float[] fogColor) {
         this.cmd = commands.cmd();
         this.scope = null;
         this.phase = Phase.PASSES;
         this.handDepth = false;
         this.fogColor = fogColor;
+        this.upscaling = upscaling;
+        width = upscaling.scale(width);
+        height = upscaling.scale(height);
         if (this.width != width || this.height != height) {
             releaseScreen();
             this.width = width;
@@ -687,7 +706,7 @@ public final class PackRenderer {
     /**
      * Runs the remaining passes and writes the picture.
      *
-     * @param output an image of the same size that can be a color attachment and a blit target
+     * @param output an image of the size of the window that can be a color attachment and a blit target
      * @param view   a view of its first mip level
      */
     public void finish(VulkanImage output, long view) {
@@ -695,6 +714,17 @@ public final class PackRenderer {
         phase = Phase.PASSES;
         if (mentions("centerDepthSmooth")) readCenterDepth();
         run("composite");
+        if (upscaling == Upscaling.OFF) {
+            drawPicture(output, view);
+            return;
+        }
+        if (small == null) small = Target.color(ctx, output.format, width, height);
+        drawPicture(small.image, small.attachment);
+        if (upscaler == null) upscaler = new Upscaler(ctx, compiler, pipelineCache, output.format);
+        upscaler.run(cmd, commands, small, output, view);
+    }
+
+    private void drawPicture(VulkanImage output, long view) {
         if (dimension.exact("final") != null) {
             for (String name : dimension.passes("final")) if (dimension.exact(name).stages().containsKey(GlslTransformer.Stage.COMPUTE)) dispatch(name);
             if (dimension.exact("final").stages().containsKey(GlslTransformer.Stage.FRAGMENT)) {
@@ -885,6 +915,8 @@ public final class PackRenderer {
             if (depths[i] != null) depths[i].release(commands);
             depths[i] = null;
         }
+        if (small != null) small.release(commands);
+        small = null;
         imageTargets.values().forEach(t -> t.release(commands));
         imageTargets.clear();
         storage.values().forEach(b -> commands.defer(b::destroy));
@@ -897,6 +929,7 @@ public final class PackRenderer {
         releaseScreen();
         for (Target t : shadowDepths) if (t != null) t.release(commands);
         for (Target t : shadowColors) if (t != null) t.release(commands);
+        if (upscaler != null) upscaler.close(commands);
         textures.close();
         programs.values().forEach(p -> commands.defer(p::destroy));
         readbacks.forEach(r -> commands.defer(r.buffer::destroy));

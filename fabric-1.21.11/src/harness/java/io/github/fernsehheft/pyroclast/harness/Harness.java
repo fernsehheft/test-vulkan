@@ -2,7 +2,9 @@ package io.github.fernsehheft.pyroclast.harness;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sun.management.OperatingSystemMXBean;
+import io.github.fernsehheft.pyroclast.core.shaderpack.Upscaling;
 import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
+import io.github.fernsehheft.pyroclast.shaders.ShaderScreen;
 import io.github.fernsehheft.pyroclast.shaders.Shaders;
 import java.io.File;
 import java.io.IOException;
@@ -55,7 +57,7 @@ public final class Harness {
     private static final String WORLD = System.getProperty("harness.world", "harness");
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "menu", "dimensions", "opengl", "mods", "fullscreen", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "menu", "upscaling", "dimensions", "opengl", "mods", "fullscreen", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -155,6 +157,7 @@ public final class Harness {
         if (MODE.contains("extras")) extras(mc);
         if (MODE.contains("dimensions")) dimensions(mc);
         if (MODE.contains("menu")) menu(mc);
+        if (MODE.contains("upscaling")) upscaling(mc);
         if (MODE.contains("opengl")) {
             commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 0 0");
             settle(mc);
@@ -318,6 +321,29 @@ public final class Harness {
             else mc.screen.mouseReleased(event);
         });
         pause(10);
+    }
+
+    /** The same views with every quality of upscaling, to compare pictures and speed. */
+    private static void upscaling(Minecraft mc) {
+        run(() -> Shaders.library().setUpscaling(Upscaling.OFF));
+        run(() -> mc.setScreen(new ShaderScreen(null)));
+        pause(5);
+        press(mc, "Upscaling: Off");
+        shot(mc, "upscaling_menu");
+        run(() -> mc.setScreen(null));
+        for (Upscaling value : Upscaling.values()) {
+            commands(mc, "gamemode creative @a", "time set 6000", "weather clear", "give @a diamond_sword", "tp @a 0.5 110 0.5 180 10");
+            run(() -> {
+                mc.player.getAbilities().flying = true;
+                Shaders.library().setUpscaling(value);
+            });
+            settle(mc);
+            shot(mc, "upscaling_" + value);
+            run(() -> LOGGER.info("Upscaling: {}", value));
+            bench();
+        }
+        run(() -> Shaders.library().setUpscaling(Upscaling.OFF));
+        commands(mc, "clear @a", "gamemode spectator @a");
     }
 
     private static void press(Minecraft mc, String label) {

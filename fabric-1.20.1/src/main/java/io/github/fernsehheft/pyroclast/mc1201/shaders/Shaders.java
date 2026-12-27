@@ -130,7 +130,7 @@ public final class Shaders {
 			session.values.modelView.set(modelView);
 			session.values.projection.set(projection);
 			GameValues.update(session.values, camera, partialTick, fogColor);
-			session.begin(dimension(), seconds, Minecraft.getInstance().level.getTimeOfDay(partialTick), fogColor[0], fogColor[1], fogColor[2]);
+			session.begin(dimension(), library().upscaling(), seconds, Minecraft.getInstance().level.getTimeOfDay(partialTick), fogColor[0], fogColor[1], fogColor[2]);
 			if (session.step().hasShadow()) {
 				stage = Stage.SHADOW;
 				session.step().beginShadow();

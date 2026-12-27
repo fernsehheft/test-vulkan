@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -20,6 +21,7 @@ public final class PackLibrary {
     private final Path config;
     private String selected = "";
     private boolean enabled = true;
+    private Upscaling upscaling;
 
     public PackLibrary(Path gameFolder) {
         this.folder = gameFolder.resolve("shaderpacks");
@@ -27,6 +29,7 @@ public final class PackLibrary {
         Properties properties = read(config);
         selected = properties.getProperty("shaderPack", "");
         enabled = !"false".equals(properties.getProperty("enabled"));
+        upscaling = Upscaling.of(properties.getProperty("upscaling", ""));
     }
 
     /** File names of all packs in alphabetical order. */
@@ -54,7 +57,21 @@ public final class PackLibrary {
     public void select(String name, boolean enabled) {
         this.selected = name;
         this.enabled = enabled;
-        write(config, Map.of("shaderPack", name, "enabled", String.valueOf(enabled)));
+        save();
+    }
+
+    public Upscaling upscaling() {
+        return upscaling;
+    }
+
+    /** Counts from the next frame on. */
+    public void setUpscaling(Upscaling upscaling) {
+        this.upscaling = upscaling;
+        save();
+    }
+
+    private void save() {
+        write(config, Map.of("shaderPack", selected, "enabled", String.valueOf(enabled), "upscaling", upscaling.name().toLowerCase(Locale.ROOT)));
     }
 
     /** Opens a pack with the options that the player chose for it. */

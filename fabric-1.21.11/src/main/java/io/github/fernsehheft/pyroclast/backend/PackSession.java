@@ -119,12 +119,12 @@ public final class PackSession {
     }
 
     /** Starts a frame. The game's values and matrices are set in {@link #values}. */
-    public void begin(String dimension, double seconds, float skyAngle, Vector4f fogColor) {
+    public void begin(String dimension, Upscaling upscaling, double seconds, float skyAngle, Vector4f fogColor) {
         World next = world(dimension);
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         device.encoder.leaveScope();
         stage = Stage.WORLD;
-        next.renderer.begin(main.width, main.height, seconds, skyAngle, new float[] {fogColor.x, fogColor.y, fogColor.z, 1});
+        next.renderer.begin(main.width, main.height, upscaling, seconds, skyAngle, new float[] {fogColor.x, fogColor.y, fogColor.z, 1});
         world = next;
     }
 
@@ -379,8 +379,10 @@ public final class PackSession {
                 case "gtexture", "texture", "tex", "gtex", "u_MainSampler" -> {
                     GpuProgram.Sampled bound = pass.sampled("Sampler0");
                     // The game's terrain shader needs a linear sampler because it filters the texture on its own.
-                    yield bound != null && TerrainRenderer.handles(info) ? new GpuProgram.Sampled(bound.view(),
-                            ((VulkanSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true)).handle, bound.layout()) : bound;
+                    if (bound == null || !TerrainRenderer.handles(info)) yield bound;
+                    long sampler = world.renderer.blockSampler();
+                    if (sampler == 0) sampler = ((VulkanSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true)).handle;
+                    yield new GpuProgram.Sampled(bound.view(), sampler, bound.layout());
                 }
                 case "lightmap" -> {
                     GpuProgram.Sampled bound = pass.sampled("Sampler2");

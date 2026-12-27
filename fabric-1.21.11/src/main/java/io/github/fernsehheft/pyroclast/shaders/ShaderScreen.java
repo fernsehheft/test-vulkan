@@ -65,6 +65,11 @@ public final class ShaderScreen extends Screen {
         }
         if (menu == null) {
             PackLibrary library = Shaders.library();
+            Button upscaling = addRenderableWidget(button("Upscaling: " + library.upscaling().title, () -> {
+                library.setUpscaling(library.upscaling().next());
+                rebuildWidgets();
+            }, width / 2 - 104, bottom - ROW, 208));
+            upscaling.setTooltip(Tooltip.create(Component.literal("Packs draw fewer pixels, and AMD FSR 1 enlarges the picture. More FPS, slightly less detail. Menus stay sharp.")));
             addRenderableWidget(button("Open Folder", () -> Util.getPlatform().openPath(library.folder), width / 2 - 154, bottom, 100));
             Button options = addRenderableWidget(button("Pack Options...", this::openOptions, width / 2 - 50, bottom, 100));
             options.active = library.isEnabled() && library.names().contains(library.selected());

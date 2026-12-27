@@ -33,7 +33,7 @@ test { useJUnitPlatform() }
 // Pyroclast, so the same scenes can be recorded with the original OpenGL renderer.
 sourceSets {
     testmod {
-        compileClasspath += main.compileClasspath
+        compileClasspath += main.compileClasspath + main.output
         runtimeClasspath += main.runtimeClasspath
     }
 }

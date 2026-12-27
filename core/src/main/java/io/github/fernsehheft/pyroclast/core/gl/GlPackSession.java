@@ -10,6 +10,7 @@ import io.github.fernsehheft.pyroclast.core.shaderpack.GpuProgram;
 import io.github.fernsehheft.pyroclast.core.shaderpack.PackRenderer;
 import io.github.fernsehheft.pyroclast.core.shaderpack.ShaderPack;
 import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
+import io.github.fernsehheft.pyroclast.core.shaderpack.Upscaling;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -149,11 +150,11 @@ public final class GlPackSession {
 	}
 
 	/** Starts a frame. The game's values and matrices are set in {@link #values}. */
-	public void begin(String dimension, double seconds, float skyAngle, float red, float green, float blue) {
+	public void begin(String dimension, Upscaling upscaling, double seconds, float skyAngle, float red, float green, float blue) {
 		World next = world(dimension);
 		RenderPasses.end();
 		target = VkGl.State.framebuffer();
-		next.renderer.begin(target.width(), target.height(), seconds, skyAngle, new float[] {red, green, blue, 1});
+		next.renderer.begin(target.width(), target.height(), upscaling, seconds, skyAngle, new float[] {red, green, blue, 1});
 		world = next;
 		current = this;
 	}
@@ -315,7 +316,10 @@ public final class GlPackSession {
 
 		private GpuProgram.Sampled bound(String sampler) {
 			GlTexture texture = VkGl.State.texture(program.samplerUnit(sampler));
-			return texture == null || target.uses(texture) ? null : sampled(texture);
+			if (texture == null || target.uses(texture)) return null;
+			GpuProgram.Sampled result = sampled(texture);
+			float bias = world.renderer.mipBias();
+			return result == null || bias == 0 ? result : new GpuProgram.Sampled(result.view(), texture.sampler(bias), result.layout());
 		}
 	}
 }
