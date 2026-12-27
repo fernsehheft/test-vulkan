@@ -153,7 +153,7 @@ public final class PackSession {
         RenderSystem.setProjectionMatrix(matrix(values.shadowProjection), ProjectionType.ORTHOGRAPHIC);
         RenderSystem.getModelViewStack().pushMatrix().set(values.shadowModelView);
         try {
-            ChunkSectionsToRender terrain = shadowTerrain.prepare(near, values.shadowModelView);
+            ChunkSectionsToRender terrain = shadowTerrain.prepare(near, values.shadowModelView, x, y, z);
             var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             if (terrain != null) shadowTerrain.draw(terrain, ChunkSectionLayerGroup.OPAQUE, sampler);
             entities.run();

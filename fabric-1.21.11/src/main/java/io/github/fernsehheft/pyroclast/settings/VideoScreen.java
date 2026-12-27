@@ -2,7 +2,9 @@ package io.github.fernsehheft.pyroclast.settings;
 
 import static io.github.fernsehheft.pyroclast.core.settings.Setting.Impact.*;
 
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
+import io.github.fernsehheft.pyroclast.core.settings.Toggle;
 import io.github.fernsehheft.pyroclast.shaders.ShaderScreen;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -85,6 +87,9 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                 null,
                 GameSetting.of(o.prioritizeChunkUpdates(), LOW, ""),
                 GameSetting.of(o.chunkSectionFadeInTime(), IntStream.rangeClosed(0, 40).mapToObj(i -> i / 20.0).toList(), NONE, "", null));
+        menu.page("Engine",
+                new Toggle("Skip Hidden Sides", HIGH, "Leaves out sides of blocks that point away from you. This relieves the graphics card. Chunks that are already loaded follow when they change. Switch it off if sides of blocks are missing.",
+                        () -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on));
         menu.link("Shader Packs...", () -> mc.setScreen(new ShaderScreen(this)));
     }
 
@@ -113,6 +118,7 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
     @Override
     public void save() {
         minecraft.options.save();
+        EngineOptions.save();
     }
 
     @Override

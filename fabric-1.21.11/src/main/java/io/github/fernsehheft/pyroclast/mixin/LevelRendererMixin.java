@@ -97,7 +97,7 @@ abstract class LevelRendererMixin {
         // The debug wireframe has its own shader, so the game draws it.
         if (SharedConstants.DEBUG_HOTKEYS && Minecraft.getInstance().wireframe) return;
         TerrainRenderer terrain = VulkanDevice.terrain();
-        ChunkSectionsToRender prepared = terrain == null ? null : terrain.prepare(visibleSections, modelView);
+        ChunkSectionsToRender prepared = terrain == null ? null : terrain.prepare(visibleSections, modelView, x, y, z);
         if (prepared != null) cir.setReturnValue(prepared);
     }
 }

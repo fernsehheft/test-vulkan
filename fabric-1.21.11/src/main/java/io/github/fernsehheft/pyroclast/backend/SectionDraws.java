@@ -2,11 +2,16 @@ package io.github.fernsehheft.pyroclast.backend;
 
 import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import io.github.fernsehheft.pyroclast.core.BlockSides;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionBuffers;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * Everything needed to draw one mesh of a section, close together in memory. Finding it out from the game's objects
@@ -18,11 +23,30 @@ public final class SectionDraws {
     /** A mesh that keeps its draws until its buffers change. */
     public interface Holder {
         SectionDraws pyroclast$draws();
+
+        /** See {@link Sided}. */
+        int @Nullable [] pyroclast$sides(ChunkSectionLayer layer);
+    }
+
+    /** New vertices whose quads may be grouped by {@link BlockSides}. */
+    public interface Sided {
+        /** The first quad of each group, or null if they are not grouped. */
+        int @Nullable [] pyroclast$sides();
+
+        void pyroclast$setSides(int[] sides);
+    }
+
+    /** Groups the quads of a new mesh. Runs on the thread that builds it. */
+    public static void groupSides(ChunkSectionLayer layer, MeshData mesh) {
+        MeshData.DrawState state = mesh.drawState();
+        // The order of translucent quads matters.
+        if (layer.sortOnUpload() || mesh.indexBuffer() != null || state.mode() != VertexFormat.Mode.QUADS || state.format() != DefaultVertexFormat.BLOCK) return;
+        ((Sided) mesh).pyroclast$setSides(BlockSides.sort(MemoryUtil.memAddress(mesh.vertexBuffer()), state.vertexCount() / 4, state.format().getVertexSize()));
     }
 
     /** The part of the mesh in one layer. Without an index buffer it uses the shared quad indices. */
     record Part(int layer, VulkanBuffer vertices, int firstVertex, @Nullable VulkanBuffer indices, int firstIndex, int indexType, int indexCount,
-            @Nullable Part next) {}
+            int @Nullable [] sides, @Nullable Part next) {}
 
     /** The last submission that draws a whole set of meshes. */
     static final class Use {
@@ -45,7 +69,8 @@ public final class SectionDraws {
             VulkanGpuBuffer index = (VulkanGpuBuffer) buffers.getIndexBuffer();
             int type = index == null ? 0 : VulkanConst.indexType(buffers.getIndexType());
             part = new Part(l, vertex.memory, (int) (vertex.base / VulkanDevice.ARENA_ALIGNMENT), index == null ? null : index.memory,
-                    index == null ? 0 : (int) (index.base / (type == VK_INDEX_TYPE_UINT16 ? 2 : 4)), type, buffers.getIndexCount(), part);
+                    index == null ? 0 : (int) (index.base / (type == VK_INDEX_TYPE_UINT16 ? 2 : 4)), type, buffers.getIndexCount(),
+                    index == null && mesh instanceof Holder holder ? holder.pyroclast$sides(LAYERS[l]) : null, part);
             keep(vertex);
             if (index != null) keep(index);
         }

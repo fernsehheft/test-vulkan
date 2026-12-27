@@ -9,6 +9,7 @@
     "GameRendererMixin",
     "GlDeviceMixin",
     "LevelRendererMixin",
+    "MeshDataMixin",
     "MinecraftMixin",
     "OptionInstanceAccessor",
     "OptionsSubScreenAccessor",

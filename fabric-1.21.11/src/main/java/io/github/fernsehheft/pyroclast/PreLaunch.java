@@ -1,5 +1,7 @@
 package io.github.fernsehheft.pyroclast;
 
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import org.lwjgl.system.Configuration;
 
@@ -12,5 +14,6 @@ public final class PreLaunch implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
         Configuration.STACK_SIZE.set(1024);
+        EngineOptions.load(FabricLoader.getInstance().getConfigDir());
     }
 }

@@ -63,6 +63,12 @@ it in `backend/` and creates the window without an OpenGL context.
   share a few large buffers (`BufferArena`), and the sections in one buffer are
   drawn by a single indirect call. The shader reads the position and visibility
   of each section from an array.
+  `VisibleSections` notices whether anything changed since the last frame.
+- `BlockSides` (core) groups the quads of opaque section meshes by the direction
+  they face, on the thread that builds the mesh. Groups that point away from the
+  camera are not drawn. `EngineOptions.skipHiddenSides` switches this off.
+- `GpuTimes` (core) logs how long the GPU works on each part of a frame, with
+  `-Dpyroclast.gpuTimes=true`.
 - `OpenGlBridge` lets OpenGL calls of other mods record into the same command
   buffer. The device, texture and buffer classes extend the game's OpenGL ones,
   because mods cast to those.

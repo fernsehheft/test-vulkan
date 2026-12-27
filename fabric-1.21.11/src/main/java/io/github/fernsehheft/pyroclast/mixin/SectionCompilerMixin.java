@@ -4,6 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.fernsehheft.pyroclast.backend.SectionDraws;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.shaders.BlockIdConsumer;
 import io.github.fernsehheft.pyroclast.shaders.BlockIds;
 import java.util.List;
@@ -16,9 +18,16 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SectionCompiler.class)
 abstract class SectionCompilerMixin {
+    @Inject(method = "compile", at = @At("RETURN"))
+    private void pyroclast$groupSides(CallbackInfoReturnable<SectionCompiler.Results> cir) {
+        if (EngineOptions.skipHiddenSides) cir.getReturnValue().renderedLayers.forEach(SectionDraws::groupSides);
+    }
+
     @WrapOperation(method = "compile", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderLiquid(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V"))
     private void pyroclast$markLiquid(BlockRenderDispatcher renderer, BlockPos pos, BlockAndTintGetter level, VertexConsumer buffer, BlockState state,
             FluidState fluid, Operation<Void> original) {

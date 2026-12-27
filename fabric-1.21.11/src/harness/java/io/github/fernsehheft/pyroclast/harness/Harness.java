@@ -2,6 +2,7 @@ package io.github.fernsehheft.pyroclast.harness;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sun.management.OperatingSystemMXBean;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.shaders.Shaders;
 import java.io.File;
 import java.io.IOException;
@@ -211,11 +212,16 @@ public final class Harness {
         }
         shot(mc, "watch");
         bench();
-        if (Boolean.getBoolean("harness.small")) {
-            // Few pixels show how much of the time goes into vertices.
-            run(() -> mc.getWindow().setWindowed(480, 270));
-            pause(40);
-            bench();
+        if (Boolean.getBoolean("harness.compare")) {
+            // The same scene without the option and with it again, because other load on the PC changes.
+            for (boolean on : new boolean[] {false, true, false}) {
+                run(() -> {
+                    EngineOptions.skipHiddenSides = on;
+                    LOGGER.info("Skip hidden sides: {}", on);
+                });
+                pause(20);
+                bench();
+            }
         }
         pause(10);
         run(mc::stop);
@@ -290,7 +296,7 @@ public final class Harness {
         shot(mc, "menu_video_quality");
         click(mc, -240, -87);
         shot(mc, "menu_video_details");
-        click(mc, -240, -61);
+        click(mc, -240, -41);
         shot(mc, "menu_packs");
         press(mc, "Pack Options...");
         shot(mc, "menu_options");

@@ -12,8 +12,10 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import io.github.fernsehheft.pyroclast.core.BlockSides;
 import io.github.fernsehheft.pyroclast.core.Commands;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -60,7 +62,27 @@ public final class TerrainRenderer {
         int written;
         final List<Batch> batches = new ArrayList<>();
 
-        void add(SectionDraws.Part part, int section) {
+        /** @param groups the sides that can be seen, see {@link BlockSides} */
+        void add(SectionDraws.Part part, int section, int groups) {
+            int[] sides = part.sides();
+            if (sides == null) {
+                add(part, section, 0, part.indexCount());
+                return;
+            }
+            int start = -1;
+            for (int g = 0; g < BlockSides.GROUPS; g++) {
+                if ((groups >> g & 1) != 0) {
+                    if (start < 0) start = sides[g];
+                } else if (start >= 0) {
+                    if (sides[g] > start) add(part, section, start * 4, (sides[g] - start) * 6);
+                    start = -1;
+                }
+            }
+            int end = sides[BlockSides.GROUPS];
+            if (start >= 0 && end > start) add(part, section, start * 4, (end - start) * 6);
+        }
+
+        private void add(SectionDraws.Part part, int section, int skippedVertices, int indexCount) {
             if (count == vertices.length) {
                 vertices = Arrays.copyOf(vertices, count * 2);
                 indices = Arrays.copyOf(indices, count * 2);
@@ -70,12 +92,12 @@ public final class TerrainRenderer {
             vertices[count] = part.vertices();
             indices[count] = part.indices();
             int at = count++ * 5;
-            data[at] = part.indexCount();
+            data[at] = indexCount;
             data[at + 1] = part.firstIndex();
-            data[at + 2] = part.firstVertex();
+            data[at + 2] = part.firstVertex() + skippedVertices;
             data[at + 3] = section;
             data[at + 4] = part.indexType();
-            if (part.indices() == null) maxSharedIndices = Math.max(maxSharedIndices, part.indexCount());
+            if (part.indices() == null) maxSharedIndices = Math.max(maxSharedIndices, indexCount);
         }
 
         void clear() {
@@ -154,6 +176,7 @@ public final class TerrainRenderer {
     private int sectionCount;
     private final List<RenderSection> fading = new ArrayList<>();
     private int[] fadingIndex = new int[256];
+    private final BlockSides.Viewer viewer = new BlockSides.Viewer();
     private int listVersion = -1;
     private int meshVersion;
     private SectionDraws.Use use = new SectionDraws.Use();
@@ -178,14 +201,16 @@ public final class TerrainRenderer {
     }
 
     /** Collects what to draw in this frame. Returns null if the game has to draw the terrain itself. */
-    public @Nullable ChunkSectionsToRender prepare(List<RenderSection> visible, Matrix4fc modelView) {
+    public @Nullable ChunkSectionsToRender prepare(List<RenderSection> visible, Matrix4fc modelView, double x, double y, double z) {
         for (ChunkSectionLayer layer : LAYERS) {
             if (!device.batchedPipeline(layer.pipeline()).isValid()) return null;
         }
         int list = tracker.version(visible);
         // Read before the meshes, so that a change in the meantime is noticed in the next frame.
         int meshes = VisibleSections.meshVersion();
-        if (list == listVersion && meshes == meshVersion) fadeIn();
+        // Light for shadows comes from everywhere on one side, so nothing is left out there.
+        boolean moved = shadow || !EngineOptions.skipHiddenSides ? viewer.showEverything() : viewer.move(x, y, z);
+        if (list == listVersion && meshes == meshVersion && !moved) fadeIn();
         else collect(visible);
         listVersion = list;
         meshVersion = meshes;
@@ -215,8 +240,9 @@ public final class TerrainRenderer {
             if (draws == null || draws.first == null) continue;
             if (shadow) draws.shadow = use;
             else draws.camera = use;
-            for (SectionDraws.Part part = draws.first; part != null; part = part.next()) layers[part.layer()].add(part, sectionCount);
             BlockPos origin = section.getRenderOrigin();
+            int groups = viewer.visible(origin.getX() >> 4, origin.getY() >> 4, origin.getZ() >> 4);
+            for (SectionDraws.Part part = draws.first; part != null; part = part.next()) layers[part.layer()].add(part, sectionCount, groups);
             float visibility = section.getVisibility(now);
             if (visibility < 1) {
                 if (fading.size() == fadingIndex.length) fadingIndex = Arrays.copyOf(fadingIndex, fadingIndex.length * 2);
