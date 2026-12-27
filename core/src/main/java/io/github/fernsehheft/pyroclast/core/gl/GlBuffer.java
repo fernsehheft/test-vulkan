@@ -4,6 +4,8 @@ import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferCopy;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -34,6 +36,15 @@ public final class GlBuffer {
 	private long mappedOffset;
 	private boolean mapped;
 	private boolean mappedForWriting;
+	/** Set while the contents are in per-frame memory. */
+	private VulkanBuffer streamMemory;
+	private long streamAddress;
+	private long streamedIn = -1;
+	private long listedIn = -1;
+	/** The buffers with contents in memory of the submission {@link #listFrame}. */
+	private static final List<GlBuffer> STREAMED = new ArrayList<>();
+	private static long listFrame = -1;
+
 	/** Changes with the contents. */
 	int version;
 
@@ -66,6 +77,7 @@ public final class GlBuffer {
 	}
 
 	private void allocate() {
+		streamMemory = null;
 		if (allocation != null) BufferArena.free(allocation);
 		allocation = BufferArena.allocate(size);
 		buffer = allocation.buffer();
@@ -86,13 +98,55 @@ public final class GlBuffer {
 		this.size = size;
 		version++;
 		undefined = false;
-		memCopy(source, Gpu.stream(size, 16), size);
+		if (size > 0) stream(source);
+	}
+
+	private void stream(long source) {
+		streamAddress = Gpu.stream(size, 16);
+		memCopy(source, streamAddress, size);
+		streamMemory = Gpu.streamMemory();
 		buffer = Gpu.streamBuffer();
 		offset = Gpu.streamOffset();
+		streamedIn = Gpu.frame();
+		if (listFrame != streamedIn) {
+			STREAMED.clear();
+			listFrame = streamedIn;
+		}
+		if (listedIn != streamedIn) STREAMED.add(this);
+		listedIn = streamedIn;
+	}
+
+	/**
+	 * Reading from the GPU submits in the middle of a frame, and per-frame memory
+	 * is only valid until then. Returns what moves the contents to new memory after it.
+	 */
+	static Runnable saveStreamed() {
+		if (listFrame != Gpu.frame() || STREAMED.isEmpty()) return () -> {};
+		List<GlBuffer> buffers = new ArrayList<>();
+		for (GlBuffer b : STREAMED) if (b.streamMemory != null && b.streamedIn == listFrame) buffers.add(b);
+		long[] copies = new long[buffers.size()];
+		for (int i = 0; i < copies.length; i++) {
+			GlBuffer b = buffers.get(i);
+			memCopy(b.streamAddress, copies[i] = nmemAllocChecked(b.size), b.size);
+		}
+		return () -> {
+			for (int i = 0; i < copies.length; i++) {
+				buffers.get(i).stream(copies[i]);
+				nmemFree(copies[i]);
+			}
+		};
+	}
+
+	/** Forgets contents that were streamed for an earlier frame once their memory is given back. */
+	private void checkStreamed() {
+		if (streamMemory == null || streamedIn == Gpu.frame() || !streamMemory.isRetired()) return;
+		streamMemory = null;
+		buffer = offset = 0;
 	}
 
 	/** Moves changes made on the CPU to new device memory, so that earlier draws keep the old contents. */
 	void sync() {
+		checkStreamed();
 		if (!stale || size == 0) return;
 		allocate();
 		upload(host);
@@ -102,6 +156,7 @@ public final class GlBuffer {
 	/** Address of an up to date copy on the CPU. Waits for the GPU if only it has the contents. */
 	long host() {
 		if (host == NULL && size > 0) {
+			checkStreamed();
 			host = nmemCallocChecked(1, size);
 			if (!undefined && buffer != 0) download();
 		}
@@ -213,6 +268,7 @@ public final class GlBuffer {
 	void release() {
 		if (allocation != null) BufferArena.free(allocation);
 		allocation = null;
+		streamMemory = null;
 		if (host != NULL) nmemFree(host);
 		host = NULL;
 		mapped = stale = false;

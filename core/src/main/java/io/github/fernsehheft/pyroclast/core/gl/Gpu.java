@@ -4,6 +4,7 @@ import io.github.fernsehheft.pyroclast.core.Commands;
 import io.github.fernsehheft.pyroclast.core.PipelineCache;
 import io.github.fernsehheft.pyroclast.core.ShaderCompiler;
 import io.github.fernsehheft.pyroclast.core.Swapchain;
+import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import io.github.fernsehheft.pyroclast.core.VulkanContext;
 import java.nio.file.Path;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -26,6 +27,7 @@ public final class Gpu {
 	private static Commands.Transient slab;
 	private static long slabFrame = -1;
 	private static long slabUsed;
+	private static VulkanBuffer streamMemory;
 	private static long streamBuffer;
 	private static long streamOffset;
 
@@ -131,7 +133,8 @@ public final class Gpu {
 	static long stream(long size, int alignment) {
 		if (size > SLAB_SIZE / 4) {
 			Commands.Transient own = commands.allocate(size, alignment);
-			streamBuffer = own.buffer().handle;
+			streamMemory = own.buffer();
+			streamBuffer = streamMemory.handle;
 			streamOffset = own.offset();
 			return own.address();
 		}
@@ -142,9 +145,14 @@ public final class Gpu {
 			start = 0;
 		}
 		slabUsed = start + size;
-		streamBuffer = slab.buffer().handle;
+		streamMemory = slab.buffer();
+		streamBuffer = streamMemory.handle;
 		streamOffset = slab.offset() + start;
 		return slab.address() + start;
+	}
+
+	static VulkanBuffer streamMemory() {
+		return streamMemory;
 	}
 
 	static long streamBuffer() {
@@ -157,7 +165,9 @@ public final class Gpu {
 
 	static void submitAndWait() {
 		RenderPasses.end();
+		Runnable restore = GlBuffer.saveStreamed();
 		commands.await(commands.submit(), -1L);
+		restore.run();
 	}
 
 	/** Shows {@code source} in the window and starts the next frame. */

@@ -25,8 +25,11 @@ public final class Commands implements AutoCloseable {
             | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
             | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
-    /** After so many submissions, memory that none of them needed is given back. */
-    private static final int TRIM_INTERVAL = 256;
+    /**
+     * After so many submissions, memory that none of them needed is given back. A
+     * prime, so that batches that take turns are not always met in the same order.
+     */
+    private static final int TRIM_INTERVAL = 257;
 
     /** CPU-writable memory that stays valid until the current submission has finished on the GPU. */
     public record Transient(VulkanBuffer buffer, long offset, long address) {}
@@ -68,7 +71,12 @@ public final class Commands implements AutoCloseable {
 
         /** Only for batches that the GPU is done with. */
         void trim(int keep) {
-            while (chunks.size() > keep) chunks.remove(chunks.size() - 1).destroy();
+            while (chunks.size() > keep) {
+                VulkanBuffer chunk = chunks.remove(chunks.size() - 1);
+                chunk.retire();
+                // Someone may have used it again after its own submission.
+                dying.add(new Dying(chunk, nextSerial - 1));
+            }
         }
 
         void destroy() {
@@ -82,6 +90,11 @@ public final class Commands implements AutoCloseable {
     private final long timeline;
     private final ArrayDeque<Batch> pending = new ArrayDeque<>();
     private final ArrayDeque<Batch> free = new ArrayDeque<>();
+
+    /** @param serial the last submission that may use the buffer */
+    private record Dying(VulkanBuffer buffer, long serial) {}
+
+    private final ArrayDeque<Dying> dying = new ArrayDeque<>();
     private Batch current;
     private long nextSerial = 1;
     private long completed;
@@ -164,6 +177,7 @@ public final class Commands implements AutoCloseable {
                 if (size > CHUNK_SIZE) {
                     // Too big for the ring: use a one-off buffer.
                     VulkanBuffer big = new VulkanBuffer(ctx, size, TRANSIENT_USAGE, VulkanBuffer.Memory.UPLOAD);
+                    big.retire();
                     defer(big::destroy);
                     return new Transient(big, 0, big.mapped);
                 }
@@ -246,6 +260,7 @@ public final class Commands implements AutoCloseable {
             VulkanException.check(vkGetSemaphoreCounterValue(ctx.device, timeline, value), "vkGetSemaphoreCounterValue");
             completed = Math.max(completed, value.get(0));
         }
+        while (!dying.isEmpty() && dying.peek().serial <= completed) dying.poll().buffer.destroy();
         while (!pending.isEmpty() && pending.peek().serial <= completed) {
             Batch done = pending.poll();
             done.recycle();
@@ -264,6 +279,7 @@ public final class Commands implements AutoCloseable {
         ctx.waitIdle();
         pending.forEach(Batch::destroy);
         free.forEach(Batch::destroy);
+        dying.forEach(d -> d.buffer.destroy());
         current.destroy();
         vkDestroySemaphore(ctx.device, timeline, null);
     }

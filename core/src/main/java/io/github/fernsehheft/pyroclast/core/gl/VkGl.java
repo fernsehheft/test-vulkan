@@ -1020,9 +1020,10 @@ public final class VkGl {
 		}
 		elements.sync();
 		if (elements.buffer == 0 || !vertexArray.prepareBuffers()) return;
-		// Buffer ranges start at multiples of the index size, so one binding serves every range of a buffer.
-		int first = (int) ((elements.offset + offset) / indexSize);
 		draw(mode, count, instances, () -> {
+			// Buffer ranges start at multiples of the index size, so one binding serves every range of a buffer.
+			// Preparing the draw can move the buffer.
+			int first = (int) ((elements.offset + offset) / indexSize);
 			Draws.bindIndices(elements.buffer, indexSize);
 			vkCmdDrawIndexed(Gpu.mainCmd(), count, instances, first, baseVertex, 0);
 		});
