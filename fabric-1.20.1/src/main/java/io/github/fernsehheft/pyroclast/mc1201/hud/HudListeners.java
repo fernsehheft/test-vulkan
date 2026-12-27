@@ -11,9 +11,21 @@ public final class HudListeners {
 
 	private HudListeners() {}
 
+	/** The name of the part, or nothing if the listener has to run in every frame. */
+	private static String name(HudRenderCallback listener) {
+		String type = listener.getClass().getName();
+		// The class of a lambda is made while the game runs, and the mod only has the one around it.
+		int lambda = type.indexOf("$$Lambda");
+		return HudParts.runsEveryFrame(lambda < 0 ? type : type.substring(0, lambda)) ? "" : "listener " + NAMES.size() + " " + type;
+	}
+
 	@SuppressWarnings("unused") // Called from code that HudWeaver changes.
 	public static void call(HudRenderCallback listener, GuiGraphics graphics, float partialTick) {
-		String name = NAMES.computeIfAbsent(listener, l -> "listener " + NAMES.size() + " " + l.getClass().getName());
+		String name = NAMES.computeIfAbsent(listener, HudListeners::name);
+		if (name.isEmpty()) {
+			listener.onHudRender(graphics, partialTick);
+			return;
+		}
 		if (!HudParts.begin(name)) return;
 		listener.onHudRender(graphics, partialTick);
 		HudParts.end(name);

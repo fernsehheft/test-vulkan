@@ -7,10 +7,14 @@ import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.core.gl.DrawList;
 import io.github.fernsehheft.pyroclast.core.gl.GlState;
 import io.github.fernsehheft.pyroclast.core.gl.VkGl;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.mc1201.entity.GroupingSource;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -42,6 +46,9 @@ public final class HudParts {
 	 * camera turns, even with the widest field of view. The letters around a round minimap move less.
 	 */
 	private static final float WORLD_MOTION = 0.25F;
+
+	/** Mods that count how often their HUD code runs, for example to show the frame rate. Players can add more in the config. */
+	private static final List<String> EVERY_FRAME = List.of("minecrafthq-client");
 
 	private static final class Part {
 		final String name;
@@ -76,6 +83,8 @@ public final class HudParts {
 
 		Part(String name) {
 			this.name = name;
+			// Mixin names injected methods after the mod they are from.
+			if (everyFrame().anyMatch(mod -> name.contains("$" + mod + "$"))) disable(this, "its mod is listed to run in every frame");
 		}
 
 		boolean isChanging() {
@@ -97,6 +106,18 @@ public final class HudParts {
 	private static float pitch;
 
 	private HudParts() {}
+
+	/** Mods, by id or by the start of a class name, whose code is never left out. */
+	private static Stream<String> everyFrame() {
+		return Stream.concat(EVERY_FRAME.stream(), EngineOptions.hudEveryFrame.stream());
+	}
+
+	/** Whether code of this class has to run in every frame. */
+	static boolean runsEveryFrame(String className) {
+		String file = className.replace('.', '/') + ".class";
+		return everyFrame().anyMatch(mod -> className.startsWith(mod)
+			|| FabricLoader.getInstance().getModContainer(mod).flatMap(container -> container.findPath(file)).isPresent());
+	}
 
 	/** A key or a mouse button was used, which may show in the HUD at once. */
 	public static void inputHappened() {
