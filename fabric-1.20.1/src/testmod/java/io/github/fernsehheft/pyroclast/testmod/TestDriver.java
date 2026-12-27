@@ -41,6 +41,7 @@ import org.slf4j.LoggerFactory;
  * {@code testmod.seconds} the length of each measurement, 0 to skip it.
  * With {@code testmod.commands}, a file with one command per line, the script is a short one for large modpacks:
  * a flat world, the scene made by the commands, and none of the scenes that need much new terrain.
+ * With {@code testmod.world=name} as well, the world has normal terrain and is kept for the next run.
  * With {@code testmod.tour=true} it is the tour of {@link ModTour}, also in a flat world.
  */
 public final class TestDriver {
@@ -48,6 +49,8 @@ public final class TestDriver {
 	private static final Path OUT = Path.of(System.getProperty("testmod.out", "test-output"));
 	private static final double SECONDS = Double.parseDouble(System.getProperty("testmod.seconds", "5"));
 	private static final String COMMANDS = System.getProperty("testmod.commands");
+	/** A world to open again if it exists, or else to create, so that several runs see the same terrain without generating it. */
+	private static final String WORLD = System.getProperty("testmod.world");
 	private static final int LOADING_TIMEOUT = 20 * 90;
 
 	/** Visits the menus, settings and keys of other mods instead of the usual scenes. */
@@ -87,10 +90,14 @@ public final class TestDriver {
 			rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
 			rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
 			rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, null);
-			mc.createWorldOpenFlows().createFreshLevel("test-" + System.currentTimeMillis(),
+			if (WORLD != null && mc.getLevelSource().levelExists(WORLD)) {
+				mc.createWorldOpenFlows().loadLevel(mc.screen, WORLD);
+				return true;
+			}
+			mc.createWorldOpenFlows().createFreshLevel(WORLD != null ? WORLD : "test-" + System.currentTimeMillis(),
 				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
 					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
-				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR ? WorldPresets::createNormalWorldDimensions
+				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR || WORLD != null ? WorldPresets::createNormalWorldDimensions
 					: registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 			return true;
 		});
@@ -99,7 +106,8 @@ public final class TestDriver {
 			if (TOUR && mc.level != null && t > 200) mc.setScreen(null);
 			return mc.level != null && mc.player != null && mc.screen == null;
 		});
-		if (COMMANDS == null && !TOUR) landscape();
+		if (COMMANDS == null && !TOUR || WORLD != null) landscape();
+		if (WORLD != null) ground();
 		commands("time set 6000", "gamemode creative @s", "fill -8 150 -8 8 150 8 minecraft:grass_block",
 			"fill -4 151 6 4 154 6 minecraft:glass", "setblock -3 151 4 minecraft:chest", "setblock -1 151 4 minecraft:campfire",
 			"setblock 1 151 4 minecraft:enchanting_table", "setblock 3 151 4 minecraft:oak_sign{front_text:{messages:['\"Vulkan\"','\"Test\"','\"\"','\"\"']}}",
@@ -170,6 +178,17 @@ public final class TestDriver {
 		commands("tp @s 0 200 0 0 90", "time set 18000");
 		terrain();
 		shot("night-from-above");
+	}
+
+	/** The view a player usually has. */
+	private static void ground() {
+		commands("time set 6000", "gamemode creative @s", "spreadplayers 40 40 0 5 false @s", "tp @s ~ ~ ~ 45 5");
+		terrain();
+		shot("ground");
+		measure("ground");
+		turning(true);
+		measure("ground-turning");
+		turning(false);
 	}
 
 	private static void openGlMod() {
