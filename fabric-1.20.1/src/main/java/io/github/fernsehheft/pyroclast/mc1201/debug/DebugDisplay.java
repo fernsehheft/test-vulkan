@@ -234,7 +234,7 @@ public final class DebugDisplay {
 			1000 / average, 1000 / slowAverage, 1000 / slowest[0].total));
 		out.add(String.format(Locale.ROOT, "Limited by: %s", limit(frames, average)));
 		out.add(String.format(Locale.ROOT, "Graphics card busy: %s ms of %s ms per frame", ms(gpu), ms(average)));
-		out.add(String.format(Locale.ROOT, "Render thread had a core: %.0f of %.0f ms, slowest: %.0f of %.0f", average(frames, frame -> frame.worked), average,
+		out.add(String.format(Locale.ROOT, "Had a core: %.0f of %.0f ms, slowest: %.0f of %.0f ms", average(frames, frame -> frame.worked), average,
 			average(slow, frame -> frame.worked), slowAverage));
 		out.add(stutters(frames, average));
 
@@ -253,7 +253,7 @@ public final class DebugDisplay {
 			working += share.share();
 			if (shown++ < MODS_SHOWN) out.add(shorten(share.name()) + "\t" + ms(share.share() * average) + "\t" + String.format(Locale.ROOT, "%.1f %%", share.share() * 100));
 		}
-		if (shown > MODS_SHOWN) out.add((shown - MODS_SHOWN) + " more mods, all together\t" + ms(working * average) + "\t" + String.format(Locale.ROOT, "%.1f %%", working * 100));
+		if (shown > MODS_SHOWN) out.add("All mods, with " + (shown - MODS_SHOWN) + " more\t" + ms(working * average) + "\t" + String.format(Locale.ROOT, "%.1f %%", working * 100));
 
 		String[] helpers = DistantMachines.helperStatus();
 		out.add("#Helper Cores: " + (Shortcut.HELPER_CORES.isEnabled() ? "on" : "off") + ", helpers: " + DataFetcher.helpers());
