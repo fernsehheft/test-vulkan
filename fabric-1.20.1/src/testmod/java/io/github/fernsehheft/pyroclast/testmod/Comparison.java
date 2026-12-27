@@ -72,7 +72,7 @@ public final class Comparison {
 		terrain(16);
 		measure("creatures-16", Camera.STILL);
 
-		commands("kill @e[type=!player]", "tp @a -160.5 130 0.5 -90 20");
+		commands("kill @e[type=!player]", "fill -16 150 -14 16 160 30 minecraft:air", "tp @a -160.5 130 0.5 -90 20");
 		terrain(16);
 		measure("fly-16", Camera.FLYING);
 
@@ -132,6 +132,8 @@ public final class Comparison {
 	private static void distance(int chunks) {
 		STEPS.add((mc, t) -> {
 			mc.options.renderDistance().set(chunks);
+			// Tells the server, which sends no more chunks than the player asked for.
+			if (t == 0) mc.options.broadcastOptions();
 			return t > 40;
 		});
 	}
