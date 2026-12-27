@@ -18,6 +18,8 @@ import java.util.List;
 public final class DrawList {
 	/** The list that takes in all draws right now, or null. */
 	private static DrawList recording;
+	/** Different for every recording and never 0. */
+	private static int number;
 	/** Set while the draw that comes next is already in the list. */
 	private static boolean taken;
 
@@ -115,6 +117,7 @@ public final class DrawList {
 		width = target.width();
 		height = target.height();
 		taken = false;
+		if (++number == 0) number++;
 		recording = this;
 		if (GlPackSession.of(target) != null) fail("a shader pack draws");
 	}
@@ -151,6 +154,21 @@ public final class DrawList {
 
 	private void fail(String reason) {
 		if (problem == null) problem = reason;
+	}
+
+	/** The number of the current recording, or 0 if there is none. */
+	static int recordingNumber() {
+		return recording == null ? 0 : number;
+	}
+
+	/**
+	 * Takes in contents of a buffer while they are still in normal memory. Reading them back from where the graphics card
+	 * gets them would take many times longer than everything else in a recording. Returns where they start.
+	 */
+	static long keep(long source, long length) {
+		long at = recording.vertices.add(source, length);
+		recording.vertices.align();
+		return at;
 	}
 
 	/** Something happens that no list can repeat. */
@@ -223,9 +241,9 @@ public final class DrawList {
 			long offset = vertexArray.bindingOffset(i);
 			long streamed = buffer.streamed();
 			if (streamed != NULL) {
-				draw.offsets[i] = vertices.add(streamed + offset, buffer.streamedLength() - offset);
+				long kept = buffer.kept();
+				draw.offsets[i] = kept >= 0 ? kept + offset : keep(streamed + offset, buffer.streamedLength() - offset);
 				draw.vertexBytes += buffer.streamedLength() - offset;
-				vertices.align();
 			} else {
 				draw.buffers[i] = buffer;
 				draw.versions[i] = buffer.version;
@@ -236,8 +254,8 @@ public final class DrawList {
 			draw.indexSize = indexSize;
 			long streamed = indices.streamed();
 			if (streamed != NULL) {
-				draw.indexOffset = vertices.add(streamed + indexOffset, (long) count * indexSize);
-				vertices.align();
+				long kept = indices.kept();
+				draw.indexOffset = kept >= 0 ? kept + indexOffset : keep(streamed + indexOffset, (long) count * indexSize);
 			} else {
 				draw.indices = indices;
 				draw.indexVersion = indices.version;

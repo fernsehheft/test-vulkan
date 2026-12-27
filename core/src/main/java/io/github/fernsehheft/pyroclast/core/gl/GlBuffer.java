@@ -44,6 +44,9 @@ public final class GlBuffer {
 	/** Bytes there. Less than the size if the rest was never written. */
 	private long streamLength;
 	private long streamedIn = -1;
+	/** Where the {@link DrawList} with the number {@link #keptBy} has the same contents. */
+	private long keptAt;
+	private int keptBy;
 	private long listedIn = -1;
 	/** The buffers with contents in memory of the submission {@link #listFrame}. */
 	private static final List<GlBuffer> STREAMED = new ArrayList<>();
@@ -115,6 +118,8 @@ public final class GlBuffer {
 		streamAddress = Gpu.stream(length, 16);
 		streamLength = length;
 		memCopy(source, streamAddress, length);
+		keptBy = DrawList.recordingNumber();
+		if (keptBy != 0) keptAt = DrawList.keep(source, length);
 		streamMemory = Gpu.streamMemory();
 		buffer = Gpu.streamBuffer();
 		offset = Gpu.streamOffset();
@@ -148,7 +153,15 @@ public final class GlBuffer {
 		};
 	}
 
-	/** Address of contents that were stored for this frame only, or NULL. */
+	/** Where the list that is being recorded has the contents, or -1 if they are older than the recording. */
+	long kept() {
+		return keptBy != 0 && keptBy == DrawList.recordingNumber() ? keptAt : -1;
+	}
+
+	/**
+	 * Address of contents that were stored for this frame only, or NULL. Reading there is very slow on most graphics
+	 * cards, because the memory is made for writing.
+	 */
 	long streamed() {
 		return streamMemory != null && streamedIn == Gpu.frame() ? streamAddress : NULL;
 	}
