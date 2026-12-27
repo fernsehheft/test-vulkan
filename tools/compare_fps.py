@@ -4,7 +4,7 @@ First, for 1.21.11: ./gradlew :fabric-1.21.11:build :fabric-1.21.11:harnessJar :
        for 1.20.1: ./gradlew :fabric-1.20.1:build :fabric-1.20.1:remapTestmodJar :fabric-1.20.1:writeTestClientArgs
 Usage: python tools/compare_fps.py VERSION SETUP FOLDER
        SETUP is opengl, opengl+mods, pyroclast, pyroclast+mods, or world, which creates the world and has to run first.
-       FOLDER/mods-VERSION holds the mods. Those that replace the renderer are left out together with Pyroclast.
+       FOLDER/lwjgl-VERSION can hold another version of LWJGL. FOLDER/mods-VERSION holds the mods. Those that replace the renderer are left out together with Pyroclast.
        GAME_JAVA is the Java that runs the game, if it is not the one on the path.
 Output: FOLDER/results.jsonl gets one line for each scene, FOLDER/VERSION-SETUP/ keeps the log and pictures
 """
@@ -68,6 +68,11 @@ def main():
     (run / "options.txt").write_text(re.sub(r"(?m)^renderDistance:.*", "renderDistance:16", options)
                                      .replace("overrideWidth:1280", "overrideWidth:1920").replace("overrideHeight:720", "overrideHeight:1080"))
     arguments = (run / "java.args").read_text().replace('"1280"', '"1920"').replace('"720"', '"1080"')
+    # The version of LWJGL that a launcher uses, if it differs from the one for development. Sodium insists on it.
+    libraries = sorted((folder / f"lwjgl-{version}").glob("*.jar"))
+    if libraries:
+        path = [x for x in re.search(r'"([^"]*;[^"]*)"', arguments).group(1).split(";") if "/org.lwjgl/" not in x]
+        arguments = re.sub(r'"[^"]*;[^"]*"', lambda _: '"' + ";".join([x.as_posix() for x in libraries] + path) + '"', arguments, count=1)
     (run / "java.args").write_text(arguments)
     world = folder / f"world-{version}"
     if not creating:
