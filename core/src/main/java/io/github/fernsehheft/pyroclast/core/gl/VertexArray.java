@@ -141,6 +141,15 @@ final class VertexArray {
 		return true;
 	}
 
+	/** The buffer of a binding of {@link #layout}. */
+	GlBuffer bindingBuffer(int binding) {
+		return bindingBuffers[binding];
+	}
+
+	long bindingOffset(int binding) {
+		return bindingOffsets[binding];
+	}
+
 	void bindBuffers() {
 		int count = layout.strides.length;
 		for (int i = 0; i < count; i++) Draws.bindVertices(i, bindingBuffers[i].buffer, bindingBuffers[i].offset + bindingOffsets[i]);
