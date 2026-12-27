@@ -1,0 +1,16 @@
+# Groups of published mods for tools/test_mods.py, by their name on Modrinth.
+# Required libraries are added automatically, and Fabric API and Mod Menu always.
+render: entityculling immediatelyfast entitytexturefeatures entity-model-features moreculling 3dskinlayers not-enough-animations lambdynamiclights continuity badoptimizations
+hud: appleskin jade betterf3 better-mount-hud chat-heads zoomify dynamic-fps cubes-without-borders chatanimation morechathistory
+maps: xaeros-minimap xaeros-world-map malilib litematica minihud tweakeroo itemscroller
+maps2: journeymap
+menus: fancymenu controlling cherished-worlds better-advancements fastquit rrls language-reload mouse-tweaks shulkerboxtooltip enchantment-descriptions
+items: jei inventory-profiles-next visual-workbench waystones carry-on natures-compass veinminer-client
+items2: rei optigui customskinloader puzzle e4mc
+effects: visuality fallingleaves presence-footsteps ambientsounds sound-physics-remastered simple-voice-chat particle-rain
+libs: owo-lib fzzy-config geckolib midnightlib resourceful-config supermartijn642s-config-lib iceberg yacl architectury-api
+speed: lithium ferrite-core krypton c2me-fabric debugify clumps no-chat-reports packet-fixer spark
+world: distanthorizons biomes-o-plenty
+essential: essential
+controls: controlify
+camera: flashback worldedit replaymod axiom freecam

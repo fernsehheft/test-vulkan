@@ -39,7 +39,7 @@ public final class Harness {
     private static final String WORLD = "harness";
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "dimensions", "opengl", "fullscreen", "soak" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "dimensions", "opengl", "mods", "fullscreen", "soak" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -127,6 +127,7 @@ public final class Harness {
             pause(5);
             shot(mc, "opengl_mod_off");
         }
+        if (MODE.contains("mods")) run(() -> later(() -> ModTour.script(mc)));
         if (MODE.contains("fullscreen")) {
             run(() -> mc.getWindow().toggleFullScreen());
             settle(mc);
@@ -185,12 +186,16 @@ public final class Harness {
         run(() -> mc.options.enableVsync().set(true));
         pause(20);
         run(() -> mc.options.enableVsync().set(false));
+        reload(mc);
+        shot(mc, "reloaded");
+        run(() -> mc.getWindow().setWindowed(1280, 720));
+        settle(mc);
+    }
+
+    static void reload(Minecraft mc) {
         boolean[] reloaded = {false};
         run(() -> mc.reloadResourcePacks().thenRun(() -> reloaded[0] = true));
         steps.add(new Step(() -> reloaded[0] && mc.getOverlay() == null, 2400));
-        settle(mc);
-        shot(mc, "reloaded");
-        run(() -> mc.getWindow().setWindowed(1280, 720));
         settle(mc);
     }
 
@@ -230,19 +235,29 @@ public final class Harness {
         steps.add(new Step(() -> mc.level != null && mc.level.dimension() == Level.OVERWORLD && mc.screen == null, 600));
     }
 
-    private static void run(Runnable action) {
+    /** Plans steps while the script already runs, and puts them before the remaining ones. */
+    private static void later(Runnable plan) {
+        ArrayDeque<Step> rest = new ArrayDeque<>(steps);
+        Step current = rest.poll();
+        steps.clear();
+        steps.add(current);
+        plan.run();
+        steps.addAll(rest);
+    }
+
+    static void run(Runnable action) {
         steps.add(new Step(() -> {
             action.run();
             return true;
         }, 1));
     }
 
-    private static void pause(int ticks) {
+    static void pause(int ticks) {
         steps.add(new Step(() -> stepTicks >= ticks, ticks + 1));
     }
 
     /** Waits until no chunk section has been compiled for two seconds. */
-    private static void settle(Minecraft mc) {
+    static void settle(Minecraft mc) {
         int[] quiet = {0};
         steps.add(new Step(() -> {
             boolean idle = mc.levelRenderer.getSectionRenderDispatcher().isQueueEmpty();
@@ -251,7 +266,7 @@ public final class Harness {
         }, 400));
     }
 
-    private static void commands(Minecraft mc, String... commands) {
+    static void commands(Minecraft mc, String... commands) {
         run(() -> {
             MinecraftServer server = mc.getSingleplayerServer();
             server.execute(() -> {
@@ -262,11 +277,11 @@ public final class Harness {
         });
     }
 
-    private static void shot(Minecraft mc, String name) {
+    static void shot(Minecraft mc, String name) {
         run(() -> Screenshot.takeScreenshot(mc.getMainRenderTarget(), image -> {
             try (image) {
                 Files.createDirectories(OUTPUT);
-                image.writeToFile(new File(OUTPUT.toFile(), name + ".png"));
+                image.writeToFile(new File(OUTPUT.toFile(), name.replaceAll("[^A-Za-z0-9_.-]", "_") + ".png"));
                 LOGGER.info("Saved {}", name);
             } catch (IOException e) {
                 LOGGER.error("Could not save {}", name, e);

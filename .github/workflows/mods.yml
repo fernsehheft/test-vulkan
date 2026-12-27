@@ -1,0 +1,65 @@
+name: Mod compatibility
+
+# Starts Minecraft 1.21.11 with groups of published mods and visits their menus,
+# once with Pyroclast and once with the original renderer.
+on:
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: Groups from tools/mods-1.21.11.txt as a JSON list, empty for all
+        default: ''
+      mods:
+        description: Modrinth names to test instead, as one group
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GROUPS_INPUT: ${{ inputs.groups }}
+          MODS_INPUT: ${{ inputs.mods }}
+        run: |
+          if [ -n "$MODS_INPUT" ]; then groups='["custom"]'
+          elif [ -n "$GROUPS_INPUT" ]; then groups=$GROUPS_INPUT
+          else groups=$(grep -v '^#' tools/mods-1.21.11.txt | cut -d: -f1 | jq -Rnc '[inputs]'); fi
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+
+  mods:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri vulkan-validationlayers libopenal1
+      - run: ./gradlew :fabric-1.21.11:build :fabric-1.21.11:harnessJar :fabric-1.21.11:writeLaunchArgs
+      - name: Play with the mods
+        env:
+          GROUP: ${{ matrix.group }}
+          MODS_INPUT: ${{ inputs.mods }}
+        run: xvfb-run -a -s "-screen 0 1280x720x24" python3 tools/test_mods.py "$GROUP" $MODS_INPUT
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mods-${{ matrix.group }}
+          path: |
+            fabric-1.21.11/run-mods/*/result.json
+            fabric-1.21.11/run-mods/*/*/game.log
+            fabric-1.21.11/run-mods/*/*/out
+            fabric-1.21.11/run-mods/*/*/crash-reports

@@ -72,3 +72,18 @@ tasks.register('writeLaunchArgs') {
         target.get().asFile.text = lines.join('\n') + '\n'
     }
 }
+
+// The harness for the original game, so that it can also run next to published mods.
+tasks.register('harnessDevJar', Jar) {
+    from sourceSets.harness.output
+    archiveClassifier = 'harness-dev'
+    destinationDirectory = layout.buildDirectory.dir('devlibs')
+}
+tasks.register('harnessJar', net.fabricmc.loom.task.RemapJarTask) {
+    dependsOn 'harnessDevJar'
+    inputFile = harnessDevJar.archiveFile
+    classpath.from sourceSets.harness.compileClasspath
+    archiveClassifier = 'harness'
+    destinationDirectory = layout.buildDirectory.dir('harness')
+    addNestedDependencies = false
+}
