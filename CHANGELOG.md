@@ -4,6 +4,30 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.5.2
+
+- 1.21.11: Xaero's Minimap shows the map again instead of wrong pictures. Other
+  mods that choose the texture of a single draw with OpenGL benefit too.
+- 1.21.11: Less processor work while looking around, because the visible terrain is
+  looked at once instead of up to four times when the view changes.
+- Mods can use 3D textures and attributes without an array.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** on 1.21.11 at render distance 32 with a modpack of about 30 mods,
+1920x1080, Ryzen 5 5600G and RTX 3060, 10 seconds each: 423 and 430 FPS, 427 before
+this change, so no gain could be measured there. Two runs that started sooner after
+joining the world gave 369 and 377.
+
+**Tested** on the same computer only: that modpack, test scenes compared with
+OpenGL, and a small shader pack on 1.21.11. Not tested: other graphics cards,
+multiplayer, and long play sessions. 1.20.1 was only built for this version.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.5.1
 
 - The video settings have a new look: pages on the left, thin sliders, and a search
