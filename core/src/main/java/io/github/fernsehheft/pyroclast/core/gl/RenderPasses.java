@@ -32,14 +32,14 @@ final class RenderPasses {
 					VkRenderingAttachmentInfo attachment = attachments.get(i).sType$Default();
 					GlFramebuffer.Attachment output = fb.output(i);
 					if (output == null) continue; // No image view: writes are discarded.
-					attachment.imageView(output.texture().attachmentView(output.level())).imageLayout(output.texture().image.layout())
+					attachment.imageView(output.texture().attachmentView(output.level(), output.layer())).imageLayout(output.texture().image.layout())
 						.loadOp(i == 0 && fb.clearColor ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD).storeOp(VK_ATTACHMENT_STORE_OP_STORE);
 					for (int c = 0; c < 4; c++) attachment.clearValue().color().float32(c, fb.colorValue[c]);
 				}
 				info.pColorAttachments(attachments);
 			}
 			if (fb.depth != null) {
-				long view = fb.depth.attachmentView(fb.depthLevel());
+				long view = fb.depth.attachmentView(fb.depthLevel(), fb.depthLayer());
 				VkRenderingAttachmentInfo attachment = VkRenderingAttachmentInfo.calloc(stack).sType$Default()
 					.imageView(view).imageLayout(fb.depth.image.layout())
 					.loadOp(fb.clearDepth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD).storeOp(VK_ATTACHMENT_STORE_OP_STORE);

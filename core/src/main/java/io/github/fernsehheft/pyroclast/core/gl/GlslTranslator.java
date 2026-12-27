@@ -35,6 +35,10 @@ public final class GlslTranslator {
 		boolean isBuffer() {
 			return type.endsWith("Buffer");
 		}
+
+		boolean isArray() {
+			return type.endsWith("Array");
+		}
 	}
 
 	/** A uniform block of the shader, filled from a uniform buffer. */
@@ -224,6 +228,11 @@ public final class GlslTranslator {
 				block(stage, m.group(1), m.group(2), m.group(4), m.group(5));
 				continue;
 			}
+			if (m.group(5).startsWith("gl_")) {
+				// A built-in variable declared again. Only the promise about its depth has a meaning in Vulkan.
+				if (m.group(1).contains("depth_")) stage.body.append(statement);
+				continue;
+			}
 			Matcher fixed = LOCATION.matcher(m.group(1));
 			int location = fixed.find() ? Integer.parseInt(fixed.group(1)) : -1;
 			String qualifiers = (m.group(1) + " " + m.group(3)).replaceAll("layout\\s*\\([^)]*\\)", "")
@@ -323,7 +332,7 @@ public final class GlslTranslator {
 	private void declare(Stage stage, String storage, Declaration d) throws TranslationException {
 		if (storage.equals("uniform")) {
 			if (d.type.contains("sampler") || d.type.contains("image")) {
-				if (!d.type.matches("[iu]?sampler(2D|Buffer)")) throw new TranslationException("Uniform '" + d.name + "' has unsupported type " + d.type);
+				if (!d.type.matches("[iu]?sampler(2D|2DArray|Buffer)")) throw new TranslationException("Uniform '" + d.name + "' has unsupported type " + d.type);
 				Sampler sampler = samplers.computeIfAbsent(d.name, n -> new Sampler(n, d.type, FIRST_SAMPLER_BINDING + samplers.size()));
 				stage.body.append("layout(set=0, binding=").append(sampler.binding)
 					.append(") uniform ").append(d.type).append(' ').append(d.name).append(';');

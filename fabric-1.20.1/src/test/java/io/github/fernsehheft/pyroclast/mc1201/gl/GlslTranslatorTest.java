@@ -86,6 +86,12 @@ class GlslTranslatorTest {
 		check(r);
 	}
 
+	@Test
+	void keepsBuiltInVariables() throws Exception {
+		check(GlslTranslator.translate("#version 330\nvoid main(){gl_Position=vec4(gl_VertexID);}",
+			"#version 330\nlayout (depth_greater) out float gl_FragDepth;\nout vec4 c; void main(){c=vec4(1); gl_FragDepth=gl_FragCoord.z;}", Map.of(), null));
+	}
+
 	private static void compile(Path root, String kind, JsonObject json) throws Exception {
 		Map<String, Integer> locations = new HashMap<>();
 		JsonArray attributes = json.getAsJsonArray("attributes");

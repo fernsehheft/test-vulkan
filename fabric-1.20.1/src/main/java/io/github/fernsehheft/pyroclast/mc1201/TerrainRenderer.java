@@ -3,6 +3,7 @@ package io.github.fernsehheft.pyroclast.mc1201;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import io.github.fernsehheft.pyroclast.core.gl.IndirectBatch;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,15 @@ public final class TerrainRenderer {
 
 	/** Raised by any thread whenever the visible sections or their meshes change. */
 	private static volatile int version;
+	/** Raised by any thread whenever a section has to be built again. */
+	private static volatile int dirtyVersion;
+
+	private static final ObjectArrayList<LevelRenderer.RenderChunkInfo> WITH_BLOCK_ENTITIES = new ObjectArrayList<>();
+	private static int blockEntityVersion = -1;
+
+	private static final ObjectArrayList<LevelRenderer.RenderChunkInfo> DIRTY = new ObjectArrayList<>();
+	private static int dirtyViewVersion = -1;
+	private static int dirtySeen = -1;
 
 	private static final class Layer {
 		final IndirectBatch.MeshList meshes = new IndirectBatch.MeshList();
@@ -43,6 +53,41 @@ public final class TerrainRenderer {
 	public static void drawInstead(List<ChunkRenderDispatcher.RenderChunk> sections) {
 		shadowSections = sections;
 		SHADOW_LAYERS.clear();
+	}
+
+	public static synchronized void sectionDirty() {
+		dirtyVersion++;
+	}
+
+	/** The visible sections that have block entities to draw. */
+	public static ObjectArrayList<LevelRenderer.RenderChunkInfo> withBlockEntities(ObjectArrayList<LevelRenderer.RenderChunkInfo> sections) {
+		int current = version;
+		if (blockEntityVersion != current) {
+			WITH_BLOCK_ENTITIES.clear();
+			for (int i = 0; i < sections.size(); i++) {
+				LevelRenderer.RenderChunkInfo section = sections.get(i);
+				if (!section.chunk.getCompiledChunk().getRenderableBlockEntities().isEmpty()) WITH_BLOCK_ENTITIES.add(section);
+			}
+			blockEntityVersion = current;
+		}
+		return WITH_BLOCK_ENTITIES;
+	}
+
+	/** The visible sections that have to be built again. */
+	public static ObjectArrayList<LevelRenderer.RenderChunkInfo> dirty(ObjectArrayList<LevelRenderer.RenderChunkInfo> sections) {
+		int view = version;
+		int current = dirtyVersion;
+		// Sections that are still dirty wait for their light, so they have to be looked at again.
+		if (!DIRTY.isEmpty() || dirtyViewVersion != view || dirtySeen != current) {
+			DIRTY.clear();
+			for (int i = 0; i < sections.size(); i++) {
+				LevelRenderer.RenderChunkInfo section = sections.get(i);
+				if (section.chunk.isDirty()) DIRTY.add(section);
+			}
+			dirtyViewVersion = view;
+			dirtySeen = current;
+		}
+		return DIRTY;
 	}
 
 	public static void drawLayer(List<LevelRenderer.RenderChunkInfo> sections, RenderType type, double x, double y, double z) {

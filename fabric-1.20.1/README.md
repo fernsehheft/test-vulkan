@@ -14,7 +14,7 @@ It does not work together with other renderer mods such as Sodium or Iris.
   classes into a call to the method of the same name in `VkGl`, which
   implements it on Vulkan. `VkGl` and the rest of `core.gl` are in the core.
 - OpenGL calls of other mods reach the same code through `GlFunctionTable` and
-  `GlApi`. Mods see OpenGL 3.2 without extensions. A call that is not supported
+  `GlApi`. Mods see OpenGL 3.3 without extensions. A call that is not supported
   is logged once and has no effect, and a shader that cannot be translated draws
   nothing.
 - `GlslTranslator` turns the shaders of the game, resource packs and other mods

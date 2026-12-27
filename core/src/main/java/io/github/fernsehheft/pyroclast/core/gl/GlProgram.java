@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.KHRPushDescriptor;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
@@ -26,6 +27,7 @@ import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
  * which is streamed to the GPU before the next draw if it changed.
  */
 final class GlProgram {
+	private static final Pattern CONDITION = Pattern.compile("(?m)^[ \\t]*#[ \\t]*if");
 	/** The uniform that terrain shaders use to place a chunk section. */
 	static final String INSTANCE_UNIFORM = "ChunkOffset";
 
@@ -94,6 +96,8 @@ final class GlProgram {
 			return;
 		}
 		if (linked) unlink();
+		vertex = resolveConditions(vertex, ShaderCompiler.Stage.VERTEX);
+		fragment = resolveConditions(fragment, ShaderCompiler.Stage.FRAGMENT);
 		try {
 			GlslTranslator.Result result = GlslTranslator.translate(vertex, fragment, boundAttributes, boundOutputs, INSTANCE_UNIFORM, feedback);
 			vertexModule = Gpu.shaders().compile(result.vertex(), ShaderCompiler.Stage.VERTEX, "program " + name + " (vertex)");
@@ -121,6 +125,17 @@ final class GlProgram {
 			linked = true;
 		} catch (GlslTranslator.TranslationException | VulkanException e) {
 			log = String.valueOf(e.getMessage());
+		}
+	}
+
+	/** The translator reads every declaration, so those that are switched off have to go before. */
+	private String resolveConditions(String source, ShaderCompiler.Stage stage) {
+		if (source == null || !CONDITION.matcher(source).find()) return source;
+		try {
+			return Gpu.shaders().preprocess(source, stage, "program " + name);
+		} catch (VulkanException e) {
+			// Old GLSL versions are refused. The translator may still understand the source as it is.
+			return source;
 		}
 	}
 
@@ -192,6 +207,9 @@ final class GlProgram {
 			String type = samplers.get(index - uniforms.length).type();
 			if (samplers.get(index - uniforms.length).isBuffer()) {
 				return type.startsWith("i") ? GL_INT_SAMPLER_BUFFER : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_BUFFER : GL_SAMPLER_BUFFER;
+			}
+			if (samplers.get(index - uniforms.length).isArray()) {
+				return type.startsWith("i") ? GL_INT_SAMPLER_2D_ARRAY : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_2D_ARRAY : GL_SAMPLER_2D_ARRAY;
 			}
 			return type.startsWith("i") ? GL_INT_SAMPLER_2D : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_2D : GL_SAMPLER_2D;
 		}

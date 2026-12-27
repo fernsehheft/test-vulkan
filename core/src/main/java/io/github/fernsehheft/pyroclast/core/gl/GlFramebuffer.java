@@ -10,8 +10,8 @@ final class GlFramebuffer {
 	static final int MAX_COLORS = 8;
 	private static final List<GlFramebuffer> HELD_BACK = new ArrayList<>();
 
-	/** A level of a texture to render to. */
-	record Attachment(GlTexture texture, int level) {}
+	/** A level of a texture, or of one layer of an array, to render to. */
+	record Attachment(GlTexture texture, int level, int layer) {}
 
 	final int name;
 	private final Attachment[] colors = new Attachment[MAX_COLORS];
@@ -37,8 +37,12 @@ final class GlFramebuffer {
 
 	/** @param index of the color attachment, or -1 for depth */
 	void attach(int index, GlTexture texture, int level) {
+		attach(index, texture, level, 0);
+	}
+
+	void attach(int index, GlTexture texture, int level, int layer) {
 		beforeChange();
-		Attachment attachment = texture == null ? null : new Attachment(texture, level);
+		Attachment attachment = texture == null ? null : new Attachment(texture, level, layer);
 		if (index < 0) depthAttachment = attachment;
 		else if (index < MAX_COLORS) colors[index] = attachment;
 		update();
@@ -102,6 +106,10 @@ final class GlFramebuffer {
 
 	int depthLevel() {
 		return depthAttachment == null ? 0 : depthAttachment.level;
+	}
+
+	int depthLayer() {
+		return depthAttachment == null ? 0 : depthAttachment.layer;
 	}
 
 	/** The formats of all outputs in one number, eight bits each. */

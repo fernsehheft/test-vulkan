@@ -192,7 +192,7 @@ public final class TestDriver {
 
 	/** The view a player usually has. */
 	private static void ground() {
-		commands("time set 6000", "gamemode creative @s", "spreadplayers 40 40 0 5 false @s", "tp @s ~ ~ ~ 45 5");
+		commands("time set 6000", "gamemode creative @s", "execute positioned -90 0 -90 positioned over motion_blocking run tp @s ~ ~ ~ 45 5");
 		terrain();
 		shot("ground");
 		measure("ground");

@@ -71,6 +71,7 @@ final class Draws {
 	private static GlTexture missingTexture;
 	/** The shader pack that the current draw belongs to, or null. */
 	private static GlPackSession pack;
+	private static GlTexture missingArray;
 
 	static {
 		for (int i = 0; i < MAX_SAMPLERS; i++) imageInfos[i] = VkDescriptorImageInfo.calloc(1);
@@ -108,6 +109,11 @@ final class Draws {
 			int black = 0xFF000000;
 			try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
 				missingTexture.upload(0, 0, 0, 1, 1, new PixelFormats.Pixels(org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE),
+					memAddress(stack.ints(black)), 4);
+				missingArray = new GlTexture(0);
+				missingArray.allocateLevels(org.lwjgl.opengl.GL11.GL_RGBA8, 1, 1, 1, 1);
+				missingArray.parameter(org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
+				missingArray.upload(0, 0, 0, 1, 1, new PixelFormats.Pixels(org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE),
 					memAddress(stack.ints(black)), 4);
 			}
 		}
@@ -215,9 +221,12 @@ final class Draws {
 	}
 
 	private static GlTexture texture(GlProgram program, GlFramebuffer framebuffer, int sampler) {
-		GlTexture texture = VkGl.State.texture(program.samplerUnits[sampler]);
+		boolean array = program.samplers.get(sampler).isArray();
+		int unit = program.samplerUnits[sampler];
+		GlTexture texture = array ? VkGl.State.textureArray(unit) : VkGl.State.texture(unit);
 		// Sampling the image being rendered to is undefined in OpenGL and forbidden in Vulkan.
-		if (texture == null || texture.image == null || framebuffer != null && framebuffer.uses(texture)) return missingTexture;
+		if (texture == null || texture.image == null || framebuffer != null && framebuffer.uses(texture)
+			|| array != texture.layers > 0) return array ? missingArray : missingTexture;
 		return texture;
 	}
 
@@ -339,7 +348,7 @@ final class Draws {
 				continue;
 			}
 			GlTexture texture = texture(program, framebuffer, i);
-			long sampler = texture.sampler();
+			long sampler = texture.sampler(texture == missingTexture || texture == missingArray ? null : VkGl.State.sampler(program.samplerUnits[i]));
 			if (!all && views[i] == texture.view && samplers[i] == sampler) continue;
 			views[i] = texture.view;
 			samplers[i] = sampler;

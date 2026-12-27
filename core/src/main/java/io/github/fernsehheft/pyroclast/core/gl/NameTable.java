@@ -26,6 +26,11 @@ final class NameTable<T> {
 		return name > 0 && name < objects.size() ? objects.get(name) : null;
 	}
 
+	/** The name of an object that does not know it, or 0. */
+	int name(T object) {
+		return object == null ? 0 : objects.indexOf(object);
+	}
+
 	T remove(int name) {
 		T old = get(name);
 		if (old != null) {

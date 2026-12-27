@@ -77,6 +77,24 @@ public final class OpenGlMod {
 		}
 		""";
 
+	private static final String LAYERS_VERTEX = """
+		#version 150 core
+		void main() {
+			gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+		}
+		""";
+	private static final String LAYERS_FRAGMENT = """
+		#version 150 core
+		#ifdef NEVER_DEFINED
+		uniform sampler3D Unused;
+		#endif
+		uniform sampler2DArray Layers;
+		out vec4 result;
+		void main() {
+			result = vec4(texture(Layers, vec3(1.25, 0.5, 0.0)).rgb + texelFetch(Layers, ivec3(0, 0, 1), 0).rgb, 1.0);
+		}
+		""";
+
 	static boolean active;
 	/** How many frames this has drawn in. */
 	static int frames;
@@ -260,6 +278,7 @@ public final class OpenGlMod {
 			copies(stack);
 			feedback(stack);
 			texels(stack);
+			layers(stack);
 			expect("version", glGetInteger(GL_MAJOR_VERSION) >= 3 && glGetString(GL_VERSION) != null, glGetString(GL_VERSION));
 			expect("no error", glGetError() == GL_NO_ERROR, "");
 		}
@@ -377,6 +396,52 @@ public final class OpenGlMod {
 		glDeleteTextures(valueTexture);
 		glDeleteBuffers(corners);
 		glDeleteBuffers(values);
+		glBindVertexArray(vertexArray);
+		glDeleteVertexArrays(array);
+		glDeleteProgram(p);
+	}
+
+	/** An array of textures, with one layer uploaded and one drawn to, and a sampler object. */
+	private static void layers(MemoryStack stack) {
+		int p = program(LAYERS_VERTEX, LAYERS_FRAGMENT);
+		int array = glGenVertexArrays();
+		glBindVertexArray(array);
+		int texture = glGenTextures();
+		glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+		glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 2, 1, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		ByteBuffer redGreen = stack.malloc(8);
+		redGreen.putInt(0, 0xFF0000FF).putInt(4, 0xFF00FF00);
+		glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, redGreen);
+		int framebuffer = glGenFramebuffers();
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+		glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, 1);
+		glClearBufferfv(GL_COLOR, 0, stack.floats(0, 0, 1, 1));
+		glUseProgram(p);
+		glBindFramebuffer(GL_FRAMEBUFFER, offscreen);
+		glViewport(0, 0, 64, 64);
+		glDisable(GL_BLEND);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		ByteBuffer pixel = stack.calloc(4);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		expect("array of textures", pixel.getInt(0) == 0xFFFFFF00, Integer.toHexString(pixel.getInt(0)));
+		// The original renderer's OpenGL 3.2 has no sampler objects.
+		if (FabricLoader.getInstance().isModLoaded("pyroclast")) {
+			int sampler = glGenSamplers();
+			glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
+			glBindSampler(0, sampler);
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+			glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+			expect("sampler object", pixel.getInt(0) == 0xFFFF00FF, Integer.toHexString(pixel.getInt(0)));
+			glDeleteSamplers(sampler);
+		}
+		glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+		glDeleteTextures(texture);
+		glDeleteFramebuffers(framebuffer);
 		glBindVertexArray(vertexArray);
 		glDeleteVertexArrays(array);
 		glDeleteProgram(p);

@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
  * The OpenGL functions other mods can call, with the parameters of the C functions. {@link GlFunctionTable} leads
  * LWJGL's calls here. The state is shared with {@link VkGl}, which the game's own classes use.
  *
- * <p>Mods see OpenGL 3.2 without extensions, so that they choose the simplest way they know. Whatever is not
+ * <p>Mods see OpenGL 3.3 without extensions, so that they choose the simplest way they know. Whatever is not
  * supported has no effect. In particular, shaders that cannot be translated report success and draw nothing,
  * because many mods stop the game when a shader fails.
  */
@@ -21,11 +21,12 @@ import org.slf4j.LoggerFactory;
 public final class GlApi {
 	private static final Logger LOGGER = LoggerFactory.getLogger("Pyroclast");
 	private static final int MAJOR = 3;
-	private static final int MINOR = 2;
+	private static final int MINOR = 3;
 	private static final Map<String, Long> STRINGS = new HashMap<>();
 	private static final Map<Integer, Integer> OTHER_TEXTURES = new HashMap<>();
+	private static boolean warnedAbout3D;
 	private static final NameTable<int[]> QUERIES = new NameTable<>();
-	private static final NameTable<int[]> SAMPLERS = new NameTable<>();
+	private static final NameTable<SamplerState> SAMPLERS = new NameTable<>();
 	private static final Map<Integer, Integer> RUNNING_QUERIES = new HashMap<>();
 	private static final Map<Integer, Boolean> OTHER_CAPABILITIES = new HashMap<>();
 	private static float lineWidth = 1;
@@ -47,7 +48,7 @@ public final class GlApi {
 	public static long glGetString(int name) {
 		return switch (name) {
 			case GL_VERSION -> string(MAJOR + "." + MINOR + ".0 Pyroclast on Vulkan " + Gpu.context().apiVersion);
-			case GL_SHADING_LANGUAGE_VERSION -> string("1.50 Pyroclast");
+			case GL_SHADING_LANGUAGE_VERSION -> string("3.30 Pyroclast");
 			case GL_VENDOR -> string(Gpu.context().vendorName);
 			case GL_RENDERER -> string(Gpu.context().deviceName);
 			case GL_EXTENSIONS -> string("");
@@ -134,10 +135,11 @@ public final class GlApi {
 			case GL_TEXTURE_BINDING_1D -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_1D, 0);
 			case GL_TEXTURE_BINDING_3D -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_3D, 0);
 			case GL_TEXTURE_BINDING_CUBE_MAP -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_CUBE_MAP, 0);
-			case GL_TEXTURE_BINDING_2D_ARRAY -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_2D_ARRAY, 0);
+			case GL_TEXTURE_BINDING_2D_ARRAY -> v[0] = VkGl.boundTexture(GL_TEXTURE_2D_ARRAY) == null ? 0 : VkGl.boundTexture(GL_TEXTURE_2D_ARRAY).name;
 			case GL_TEXTURE_BINDING_BUFFER -> v[0] = VkGl.bufferUnits[VkGl.activeUnit] == null ? 0 : VkGl.bufferUnits[VkGl.activeUnit].name;
 			case GL_TEXTURE_BUFFER -> v[0] = name(VkGl.textureBuffer);
 			case GL_MAX_TEXTURE_BUFFER_SIZE -> v[0] = (int) Math.min(1 << 27, Gpu.context().maxTexelBufferElements);
+			case GL_SAMPLER_BINDING -> v[0] = SAMPLERS.name(VkGl.samplers[VkGl.activeUnit]);
 			case GL_READ_BUFFER -> {
 				int read = VkGl.readFramebuffer.readBuffer();
 				v[0] = VkGl.readFramebuffer.name == 0 ? GL_BACK : read < 0 ? GL_NONE : GL_COLOR_ATTACHMENT0 + read;
@@ -481,7 +483,7 @@ public final class GlApi {
 	}
 
 	private static GlTexture texture(int target) {
-		return target == GL_TEXTURE_2D ? VkGl.units[VkGl.activeUnit] : null;
+		return VkGl.boundTexture(target);
 	}
 
 	public static void glGenTextures(int count, long names) {
@@ -501,7 +503,7 @@ public final class GlApi {
 	}
 
 	public static void glBindTexture(int target, int name) {
-		if (target == GL_TEXTURE_2D || target == GL_TEXTURE_BUFFER) VkGl.glBindTexture(target, name);
+		if (target == GL_TEXTURE_2D || target == GL_TEXTURE_BUFFER || target == GL_TEXTURE_2D_ARRAY) VkGl.glBindTexture(target, name);
 		else OTHER_TEXTURES.put(target, name);
 	}
 
@@ -561,7 +563,30 @@ public final class GlApi {
 
 	public static void glTexStorage2D(int target, int levels, int internalFormat, int width, int height) {
 		GlTexture texture = texture(target);
-		if (texture != null && width > 0 && height > 0 && levels > 0) texture.allocateLevels(internalFormat, width, height, levels);
+		if (target == GL_TEXTURE_2D && texture != null && width > 0 && height > 0 && levels > 0) texture.allocateLevels(internalFormat, width, height, levels);
+	}
+
+	public static void glTexImage3D(int target, int level, int internalFormat, int width, int height, int depth, int border, int format, int type, long pixels) {
+		GlTexture texture = array(target);
+		if (texture == null || width <= 0 || height <= 0 || depth <= 0) return;
+		texture.allocateArray(level, internalFormat, width, height, depth);
+		if (pixels != NULL || VkGl.unpackBuffer != null) VkGl.texSubImageArray(level, 0, 0, 0, width, height, depth, format, type, pixels);
+	}
+
+	public static void glTexSubImage3D(int target, int level, int x, int y, int z, int width, int height, int depth, int format, int type, long pixels) {
+		if (array(target) != null) VkGl.texSubImageArray(level, x, y, z, width, height, depth, format, type, pixels);
+	}
+
+	public static void glTexStorage3D(int target, int levels, int internalFormat, int width, int height, int depth) {
+		GlTexture texture = array(target);
+		if (texture != null && width > 0 && height > 0 && depth > 0 && levels > 0) texture.allocateLevels(internalFormat, width, height, depth, levels);
+	}
+
+	private static GlTexture array(int target) {
+		if (target == GL_TEXTURE_2D_ARRAY) return texture(target);
+		if (!warnedAbout3D) LOGGER.warn("A mod uses a 3D texture, which Pyroclast does not support. It stays empty.");
+		warnedAbout3D = true;
+		return null;
 	}
 
 	public static void glCompressedTexImage2D(int target, int level, int internalFormat, int width, int height, int border, int size, long pixels) {
@@ -619,20 +644,35 @@ public final class GlApi {
 		if (texture != null) texture.generateMipmaps();
 	}
 
-	// Sampler objects are optional; without them, the parameters of the texture apply.
 	public static void glGenSamplers(int count, long names) {
-		create(count, names, () -> SAMPLERS.add(n -> new int[1]));
+		create(count, names, () -> SAMPLERS.add(n -> new SamplerState()));
 	}
 
 	public static void glDeleteSamplers(int count, long names) {
-		delete(count, names, SAMPLERS::remove);
+		delete(count, names, name -> {
+			SamplerState sampler = SAMPLERS.remove(name);
+			for (int i = 0; sampler != null && i < VkGl.TEXTURE_UNITS; i++) {
+				if (VkGl.samplers[i] == sampler) VkGl.samplers[i] = null;
+			}
+		});
 	}
 
-	public static void glBindSampler(int unit, int sampler) {}
+	public static boolean glIsSampler(int name) {
+		return SAMPLERS.get(name) != null;
+	}
 
-	public static void glSamplerParameteri(int sampler, int parameter, int value) {}
+	public static void glBindSampler(int unit, int sampler) {
+		if (unit >= 0 && unit < VkGl.TEXTURE_UNITS) VkGl.samplers[unit] = SAMPLERS.get(sampler);
+	}
 
-	public static void glSamplerParameterf(int sampler, int parameter, float value) {}
+	public static void glSamplerParameteri(int sampler, int parameter, int value) {
+		glSamplerParameterf(sampler, parameter, value);
+	}
+
+	public static void glSamplerParameterf(int sampler, int parameter, float value) {
+		SamplerState state = SAMPLERS.get(sampler);
+		if (state != null) state.set(parameter, value);
+	}
 
 	// ---- Framebuffers ----
 
@@ -662,6 +702,10 @@ public final class GlApi {
 
 	public static void glFramebufferTexture(int target, int attachment, int name, int level) {
 		VkGl.glFramebufferTexture2D(target, attachment, GL_TEXTURE_2D, name, level);
+	}
+
+	public static void glFramebufferTextureLayer(int target, int attachment, int name, int level, int layer) {
+		VkGl.framebufferLayer(target, attachment, name, level, layer);
 	}
 
 	public static void glDrawBuffer(int buffer) {
@@ -699,6 +743,7 @@ public final class GlApi {
 			case GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE -> isTexture ? GL_TEXTURE : GL_RENDERBUFFER;
 			case GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME -> a.texture().name;
 			case GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL -> a.level();
+			case GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER -> a.layer();
 			case GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING -> GL_LINEAR;
 			case GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE, GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE,
 				GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE -> color ? 8 : 0;

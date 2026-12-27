@@ -214,6 +214,21 @@ abstract class LevelRendererMixin {
 		if (level != null) graphicsChanged();
 	}
 
+	/** Most sections have no block entities, and visiting them all takes longer than drawing the terrain. */
+	@WrapOperation(method = "renderLevel", at = @At(value = "INVOKE",
+		target = "Lit/unimi/dsi/fastutil/objects/ObjectArrayList;iterator()Lit/unimi/dsi/fastutil/objects/ObjectListIterator;"))
+	private ObjectListIterator<LevelRenderer.RenderChunkInfo> pyroclast$onlyBlockEntities(ObjectArrayList<LevelRenderer.RenderChunkInfo> list,
+			Operation<ObjectListIterator<LevelRenderer.RenderChunkInfo>> original) {
+		return original.call(list == renderChunksInFrustum ? TerrainRenderer.withBlockEntities(list) : list);
+	}
+
+	@WrapOperation(method = "compileChunks", at = @At(value = "INVOKE",
+		target = "Lit/unimi/dsi/fastutil/objects/ObjectArrayList;iterator()Lit/unimi/dsi/fastutil/objects/ObjectListIterator;"))
+	private ObjectListIterator<LevelRenderer.RenderChunkInfo> pyroclast$onlyDirty(ObjectArrayList<LevelRenderer.RenderChunkInfo> list,
+			Operation<ObjectListIterator<LevelRenderer.RenderChunkInfo>> original) {
+		return original.call(list == renderChunksInFrustum ? TerrainRenderer.dirty(list) : list);
+	}
+
 	@Inject(method = {"applyFrustum", "allChanged", "setLevel"}, at = @At("TAIL"))
 	private void pyroclast$viewChanged(CallbackInfo ci) {
 		TerrainRenderer.invalidate();

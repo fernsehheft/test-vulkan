@@ -42,8 +42,12 @@ public final class VkGl {
 
 	static final GlFramebuffer DEFAULT_FRAMEBUFFER = new GlFramebuffer(0);
 	static final GlTexture[] units = new GlTexture[TEXTURE_UNITS];
+	/** Sampler objects, which replace the settings of the texture in the same unit. */
+	static final SamplerState[] samplers = new SamplerState[TEXTURE_UNITS];
 	/** Buffer textures have a binding of their own in every unit. */
 	static final GlTexture[] bufferUnits = new GlTexture[TEXTURE_UNITS];
+	/** So do arrays of textures. */
+	static final GlTexture[] arrayUnits = new GlTexture[TEXTURE_UNITS];
 	static int activeUnit;
 	static GlBuffer arrayBuffer;
 	static final VertexArray DEFAULT_VERTEX_ARRAY = new VertexArray();
@@ -68,6 +72,8 @@ public final class VkGl {
 	static int unpackRowLength;
 	static int unpackSkipRows;
 	static int unpackSkipPixels;
+	private static int unpackImageHeight;
+	private static int unpackSkipImages;
 	static int packRowLength;
 	static int packSkipRows;
 	static int packSkipPixels;
@@ -429,6 +435,7 @@ public final class VkGl {
 		for (int i = 0; i < TEXTURE_UNITS; i++) {
 			if (units[i] == texture) units[i] = null;
 			if (bufferUnits[i] == texture) bufferUnits[i] = null;
+			if (arrayUnits[i] == texture) arrayUnits[i] = null;
 		}
 		if (presentSource == texture) presentSource = null;
 		texture.setTexels(null);
@@ -446,6 +453,12 @@ public final class VkGl {
 	public static void glBindTexture(int target, int name) {
 		if (target == GL_TEXTURE_2D) units[activeUnit] = TEXTURES.get(name);
 		else if (target == GL_TEXTURE_BUFFER) bufferUnits[activeUnit] = TEXTURES.get(name);
+		else if (target == GL_TEXTURE_2D_ARRAY) arrayUnits[activeUnit] = TEXTURES.get(name);
+	}
+
+	/** The texture that calls for this target mean, or null. */
+	static GlTexture boundTexture(int target) {
+		return target == GL_TEXTURE_2D ? units[activeUnit] : target == GL_TEXTURE_2D_ARRAY ? arrayUnits[activeUnit] : null;
 	}
 
 	static void texBuffer(int target, int internalFormat, int name, long offset, long length) {
@@ -460,19 +473,19 @@ public final class VkGl {
 	}
 
 	public static void glTexParameterf(int target, int parameter, float value) {
-		if (target == GL_TEXTURE_2D && units[activeUnit] != null) units[activeUnit].parameter(parameter, value);
+		GlTexture texture = boundTexture(target);
+		if (texture != null) texture.parameter(parameter, value);
 	}
 
 	public static int glGetTexLevelParameteri(int target, int level, int parameter) {
 		if (target == PROXY_TEXTURE_2D) return proxyWidth;
-		if (target != GL_TEXTURE_2D) return 0;
-		GlTexture texture = units[activeUnit];
+		GlTexture texture = boundTexture(target);
 		if (texture == null || texture.image == null) return 0;
 		return switch (parameter) {
 			case GL_TEXTURE_WIDTH -> Math.max(1, texture.width >> level);
 			case GL_TEXTURE_HEIGHT -> Math.max(1, texture.height >> level);
 			case GL_TEXTURE_INTERNAL_FORMAT -> texture.internalFormat;
-			case GL_TEXTURE_DEPTH -> 1;
+			case GL_TEXTURE_DEPTH -> Math.max(1, texture.layers);
 			case GL_TEXTURE_RED_SIZE, GL_TEXTURE_GREEN_SIZE, GL_TEXTURE_BLUE_SIZE, GL_TEXTURE_ALPHA_SIZE ->
 				!texture.isDepth() && parameter - GL_TEXTURE_RED_SIZE < texture.components() ? 8 : 0;
 			case GL_TEXTURE_DEPTH_SIZE -> texture.isDepth() ? 32 : 0;
@@ -517,6 +530,18 @@ public final class VkGl {
 		if (pixels != NULL) texture.upload(level, x, y, width, height, from, pixels + start, row);
 	}
 
+	static void texSubImageArray(int level, int x, int y, int layer, int width, int height, int count, int format, int type, long pixels) {
+		GlTexture texture = arrayUnits[activeUnit];
+		if (texture == null || width <= 0 || height <= 0 || count <= 0) return;
+		PixelFormats.Pixels from = new PixelFormats.Pixels(format, type);
+		int row = GlslTranslator.align((unpackRowLength > 0 ? unpackRowLength : width) * from.size, unpackAlignment);
+		long image = (long) row * (unpackImageHeight > 0 ? unpackImageHeight : height);
+		long start = unpackSkipImages * image + (long) unpackSkipRows * row + (long) unpackSkipPixels * from.size;
+		pixels = resolve(unpackBuffer, pixels, start + (count - 1) * image + (long) (height - 1) * row + (long) width * from.size);
+		if (pixels == NULL) return;
+		for (int i = 0; i < count; i++) texture.upload(level, x, y, layer + i, width, height, from, pixels + start + i * image, row);
+	}
+
 	/** Turns an offset into the bound pixel buffer into an address. Returns NULL when the buffer is too small. */
 	private static long resolve(GlBuffer buffer, long pixels, long length) {
 		if (buffer == null) return pixels;
@@ -557,6 +582,8 @@ public final class VkGl {
 			case GL_UNPACK_ROW_LENGTH -> unpackRowLength = value;
 			case GL_UNPACK_SKIP_ROWS -> unpackSkipRows = value;
 			case GL_UNPACK_SKIP_PIXELS -> unpackSkipPixels = value;
+			case GL_UNPACK_IMAGE_HEIGHT -> unpackImageHeight = value;
+			case GL_UNPACK_SKIP_IMAGES -> unpackSkipImages = value;
 			case GL_PACK_ROW_LENGTH -> packRowLength = value;
 			case GL_PACK_SKIP_ROWS -> packSkipRows = value;
 			case GL_PACK_SKIP_PIXELS -> packSkipPixels = value;
@@ -599,14 +626,21 @@ public final class VkGl {
 	public static void glFramebufferTexture2D(int target, int attachment, int textureTarget, int name, int level) {
 		GlFramebuffer fb = target == GL_READ_FRAMEBUFFER ? readFramebuffer : drawFramebuffer;
 		if (fb == DEFAULT_FRAMEBUFFER) return;
-		attach(fb, attachment, textureTarget == GL_TEXTURE_2D ? TEXTURES.get(name) : null, level);
+		attach(fb, attachment, textureTarget == GL_TEXTURE_2D ? TEXTURES.get(name) : null, level, 0);
 	}
 
-	private static void attach(GlFramebuffer fb, int attachment, GlTexture texture, int level) {
+	static void framebufferLayer(int target, int attachment, int name, int level, int layer) {
+		GlFramebuffer fb = target == GL_READ_FRAMEBUFFER ? readFramebuffer : drawFramebuffer;
+		GlTexture texture = TEXTURES.get(name);
+		if (fb == DEFAULT_FRAMEBUFFER || texture != null && (layer < 0 || layer >= Math.max(1, texture.layers))) return;
+		attach(fb, attachment, texture, level, layer);
+	}
+
+	private static void attach(GlFramebuffer fb, int attachment, GlTexture texture, int level, int layer) {
 		if (attachment >= GL_COLOR_ATTACHMENT0 && attachment < GL_COLOR_ATTACHMENT0 + GlFramebuffer.MAX_COLORS) {
-			fb.attach(attachment - GL_COLOR_ATTACHMENT0, texture, level);
+			fb.attach(attachment - GL_COLOR_ATTACHMENT0, texture, level, layer);
 		} else if (attachment == GL_DEPTH_ATTACHMENT || attachment == GL_DEPTH_STENCIL_ATTACHMENT) {
-			fb.attach(-1, texture, level);
+			fb.attach(-1, texture, level, layer);
 		}
 	}
 
@@ -638,7 +672,7 @@ public final class VkGl {
 
 	public static void glFramebufferRenderbuffer(int target, int attachment, int renderbufferTarget, int name) {
 		GlFramebuffer fb = target == GL_READ_FRAMEBUFFER ? readFramebuffer : drawFramebuffer;
-		if (fb != DEFAULT_FRAMEBUFFER) attach(fb, attachment, RENDERBUFFERS.get(name), 0);
+		if (fb != DEFAULT_FRAMEBUFFER) attach(fb, attachment, RENDERBUFFERS.get(name), 0, 0);
 	}
 
 	/** OpenGL takes deleted images off the bound framebuffers only. */
@@ -1055,6 +1089,14 @@ public final class VkGl {
 
 		static GlTexture texture(int unit) {
 			return unit >= 0 && unit < TEXTURE_UNITS ? units[unit] : null;
+		}
+
+		static GlTexture textureArray(int unit) {
+			return unit >= 0 && unit < TEXTURE_UNITS ? arrayUnits[unit] : null;
+		}
+
+		static SamplerState sampler(int unit) {
+			return unit >= 0 && unit < TEXTURE_UNITS ? samplers[unit] : null;
 		}
 
 		static TexelBuffer texels(int unit) {
