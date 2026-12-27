@@ -277,7 +277,9 @@ public final class TestDriver {
 
 	private static void video() {
 		STEPS.add((mc, t) -> {
-			mc.setScreen(new VideoSettingsScreen(new PauseScreen(true), mc.options));
+			// The settings need a parent that has been shown.
+			mc.setScreen(new PauseScreen(true));
+			mc.setScreen(new VideoSettingsScreen(mc.screen, mc.options));
 			return true;
 		});
 		wait(10);
