@@ -16,6 +16,7 @@ import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.Commands;
+import io.github.fernsehheft.pyroclast.core.GpuTimes;
 import io.github.fernsehheft.pyroclast.core.VulkanException;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
@@ -79,10 +80,13 @@ final class VulkanCommandEncoder implements CommandEncoder {
 
     private final long timerPool;
     private int nextTimer;
+    private final @Nullable GpuTimes times;
+    private String part = "";
 
     VulkanCommandEncoder(VulkanDevice device) {
         this.device = device;
         this.commands = device.commands;
+        this.times = GpuTimes.ENABLED ? new GpuTimes(device.context, commands) : null;
         try (MemoryStack stack = stackPush()) {
             LongBuffer pool = stack.mallocLong(1);
             VulkanException.check(vkCreateQueryPool(device.context.device, VkQueryPoolCreateInfo.calloc(stack).sType$Default()
@@ -110,6 +114,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
             packPass = true;
             return new VulkanRenderPass(device, this, color.getWidth(0), color.getHeight(0), device.packs);
         }
+        if (times != null) part = label.get();
         beginRendering((VulkanTexture) color.texture(), color.baseMipLevel(), clearColor,
                 depth == null ? null : (VulkanTexture) depth.texture(), depth == null ? 0 : depth.baseMipLevel(),
                 depth == null ? OptionalDouble.empty() : clearDepth);
@@ -205,6 +210,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
                 if (clearDepth.isPresent()) attachment.clearValue().depthStencil().depth((float) clearDepth.getAsDouble());
                 info.pDepthAttachment(attachment);
             }
+            if (times != null) times.begin(part);
             vkCmdBeginRendering(cmd, info);
             VkViewport.Buffer viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1f);
             vkCmdSetViewport(cmd, 0, viewport);
@@ -219,7 +225,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
 
     /** A texture written since the scope began needs a barrier, which is only possible outside of it. */
     private boolean canContinue() {
-        if (bufferWritesPending) return false;
+        if (bufferWritesPending || times != null) return false;
         for (VulkanTexture texture : unsettled) {
             if (texture != colorTarget && texture != depthTarget) return false;
         }
@@ -245,6 +251,7 @@ final class VulkanCommandEncoder implements CommandEncoder {
         if (device.packs != null) device.packs.endScope();
         if (!rendering) return;
         vkCmdEndRendering(commands.cmd());
+        if (times != null) times.end();
         rendering = false;
         colorTarget = null;
         depthTarget = null;
@@ -255,6 +262,10 @@ final class VulkanCommandEncoder implements CommandEncoder {
         boundVertexBuffer = 0;
         boundIndexBuffer = 0;
         scissorWidth = -1;
+    }
+
+    void endFrame() {
+        if (times != null) times.endFrame();
     }
 
     /** The recorded work moved to the GPU, so a new command buffer without any state is active. */

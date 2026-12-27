@@ -172,6 +172,7 @@ public final class VulkanDevice extends GlDevice {
         commands.await(frameSerials[frameIndex], -1L);
         frameSerials[frameIndex] = serial;
         frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
+        encoder.endFrame();
     }
 
     void present(VulkanTexture texture, int width, int height) {

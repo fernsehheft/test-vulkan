@@ -8,13 +8,19 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalTime;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
+import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -64,6 +70,17 @@ public final class Harness {
     private static long lastFrame;
     private static long[] frameTimes = new long[1 << 20];
     private static int frames;
+
+    /** Also measures how busy the GPU is, which costs a little itself. */
+    private static final boolean GPU_LOAD = Boolean.getBoolean("harness.gpu");
+    private static double gpuLoad;
+
+    private record SlowFrame(LocalTime end, double millis, boolean benchmark) {}
+
+    private static final long SLOW_FRAME = 12_000_000;
+    private static final List<SlowFrame> slowFrames = new ArrayList<>();
+    private static boolean watching;
+    private static long watchedFrame;
 
     public static void tick(Minecraft mc) {
         if (!started) {
@@ -172,6 +189,7 @@ public final class Harness {
             benchStart = System.nanoTime();
             lastFrame = 0;
             frames = 0;
+            gpuLoad = 0;
             OS.getCpuLoad();
             OS.getProcessCpuLoad();
         });
@@ -181,6 +199,10 @@ public final class Harness {
     /** Joins a world like a player would and shows how the frame rate develops while the terrain loads. */
     private static void watch(Minecraft mc) {
         int samples = Integer.getInteger("harness.watch", 60) / 5;
+        run(() -> {
+            watching = true;
+            if (GPU_LOAD) mc.debugEntries.setStatus(DebugScreenEntries.GPU_UTILIZATION, DebugScreenEntryStatus.ALWAYS_ON);
+        });
         for (int i = 0; i < samples; i++) {
             pause(100);
             run(() -> LOGGER.info("Watch: {} fps, {} sections, compiling {}, {} entities, server tick {} ms, cpu game {} all {}", mc.getFps(),
@@ -189,6 +211,12 @@ public final class Harness {
         }
         shot(mc, "watch");
         bench();
+        if (Boolean.getBoolean("harness.small")) {
+            // Few pixels show how much of the time goes into vertices.
+            run(() -> mc.getWindow().setWindowed(480, 270));
+            pause(40);
+            bench();
+        }
         pause(10);
         run(mc::stop);
     }
@@ -400,8 +428,14 @@ public final class Harness {
     }
 
     public static void frame(Minecraft mc) {
-        if (!benchmarking || mc.player == null) return;
         long now = System.nanoTime();
+        if (watching) {
+            long took = now - watchedFrame;
+            if (watchedFrame != 0 && took > SLOW_FRAME) slowFrames.add(new SlowFrame(LocalTime.now(), took / 1e6, benchmarking));
+            watchedFrame = now;
+        }
+        if (!benchmarking || mc.player == null) return;
+        if (GPU_LOAD) gpuLoad += mc.getGpuUtilization();
         if (lastFrame != 0 && frames < frameTimes.length) frameTimes[frames++] = now - lastFrame;
         lastFrame = now;
         double progress = (now - benchStart) / 1e9 / BENCH_SECONDS;
@@ -429,6 +463,11 @@ public final class Harness {
                 mc.options.renderDistance().get(), mc.levelRenderer.countRenderedSections(), frames, frames / total, worst / worstSum, sorted[frames / 2] / 1e6,
                 game, Math.max(0, OS.getCpuLoad() - game));
         LOGGER.info("Benchmark: {}", json);
+        if (GPU_LOAD) LOGGER.info("GPU load {} %", Math.round(gpuLoad / frames));
+        slowFrames.sort(Comparator.comparingDouble(f -> -f.millis));
+        for (SlowFrame frame : slowFrames.subList(0, Math.min(60, slowFrames.size()))) {
+            LOGGER.info("Slow frame: {} ms until {}{}", Math.round(frame.millis), frame.end, frame.benchmark ? ", benchmark" : "");
+        }
         try {
             Files.createDirectories(OUTPUT);
             Files.writeString(OUTPUT.resolve("benchmark.json"), json + "\n");

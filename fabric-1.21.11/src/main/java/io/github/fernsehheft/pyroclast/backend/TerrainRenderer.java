@@ -267,7 +267,7 @@ public final class TerrainRenderer {
         int quadType = shared == 0 ? 0 : VulkanConst.indexType(quads.type());
 
         RenderTarget target = group.outputTarget();
-        try (VulkanRenderPass pass = (VulkanRenderPass) device.encoder.createRenderPass(() -> "Terrain", target.getColorTextureView(),
+        try (VulkanRenderPass pass = (VulkanRenderPass) device.encoder.createRenderPass(() -> "Terrain " + group.label(), target.getColorTextureView(),
                 OptionalInt.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
             uploadSections();
             RenderSystem.bindDefaultUniforms(pass);
