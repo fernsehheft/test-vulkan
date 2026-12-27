@@ -8,6 +8,8 @@ and add a section here.
 
 - 1.21.11: Fixed a crash on startup with MaLiLib and other mods that ask for the
   graphics card's name or version early.
+- 1.21.11: Fixed the error "Index buffer has been closed!" in menus with many
+  elements.
 - 1.21.11: Fabric Loader now names Sodium, Iris and other renderer mods as
   incompatible at launch, as it already did on 1.20.1.
 

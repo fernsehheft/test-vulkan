@@ -23,6 +23,7 @@ final class VulkanGpuBuffer extends GlBuffer {
     private final BufferArena arena;
     private final BufferArena.Slice slice;
     private long texelView = NULL;
+    private long closedSerial;
     /** Serial of the last submission that uses this buffer in the main command buffer. */
     long usedSerial;
     /** Serial of the last submission that fills this buffer in the upload command buffer. */
@@ -64,6 +65,14 @@ final class VulkanGpuBuffer extends GlBuffer {
         return texelView;
     }
 
+    /**
+     * True when the memory may already be gone. A buffer closed since the last submission can still be drawn with, and
+     * the game does that: it replaces its shared index buffer by a larger one while earlier draws still use it.
+     */
+    boolean isGone() {
+        return closed && closedSerial != device.commands.currentSerial();
+    }
+
     /** True when no submitted or recorded GPU work still refers to this buffer. */
     boolean isIdle() {
         return device.commands.isComplete(usedSerial) && device.commands.isComplete(uploadSerial);
@@ -78,6 +87,7 @@ final class VulkanGpuBuffer extends GlBuffer {
     public void close() {
         if (closed) return;
         closed = true;
+        closedSerial = device.commands.currentSerial();
         if (!owned) return;
         long view = texelView;
         device.commands.defer(() -> {

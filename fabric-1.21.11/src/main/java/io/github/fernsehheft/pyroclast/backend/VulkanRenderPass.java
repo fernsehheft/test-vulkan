@@ -129,8 +129,7 @@ final class VulkanRenderPass implements RenderPass {
     public void drawIndexed(int baseVertex, int firstIndex, int count, int instances) {
         requireOpen();
         if (!prepare()) return;
-        bindVertexBuffer();
-        bindIndexBuffer();
+        if (!bindVertexBuffer() || !bindIndexBuffer()) return;
         vkCmdDrawIndexed(cmd, count, instances, firstIndex, baseVertex, 0);
     }
 
@@ -138,7 +137,7 @@ final class VulkanRenderPass implements RenderPass {
     public void draw(int firstVertex, int count) {
         requireOpen();
         if (!prepare()) return;
-        bindVertexBuffer();
+        if (!bindVertexBuffer()) return;
         vkCmdDraw(cmd, count, 1, firstVertex, 0);
     }
 
@@ -164,8 +163,7 @@ final class VulkanRenderPass implements RenderPass {
             VertexFormat.IndexType type = draw.indexType() == null ? sharedType : draw.indexType();
             indexType = type == null ? VertexFormat.IndexType.SHORT : type;
             vertexBuffer = (VulkanGpuBuffer) draw.vertexBuffer();
-            bindVertexBuffer();
-            bindIndexBuffer();
+            if (!bindVertexBuffer() || !bindIndexBuffer()) continue;
             vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), 0, 0);
         }
         // The per-draw uniforms were changed behind the map's back.
@@ -278,7 +276,7 @@ final class VulkanRenderPass implements RenderPass {
     private GpuBufferSlice uniform(String name) {
         GpuBufferSlice slice = uniforms.get(name);
         if (slice == null) throw new IllegalStateException("Missing uniform " + name + " for pipeline " + pipeline.info.getLocation());
-        if (slice.buffer().isClosed()) throw new IllegalStateException("Uniform buffer " + name + " is already closed");
+        if (((VulkanGpuBuffer) slice.buffer()).isGone()) throw new IllegalStateException("Uniform buffer " + name + " is already closed");
         return slice;
     }
 
@@ -303,16 +301,18 @@ final class VulkanRenderPass implements RenderPass {
         }
     }
 
-    private void bindVertexBuffer() {
+    /** Returns false if there is nothing left to draw, where OpenGL would silently draw nothing. */
+    private boolean bindVertexBuffer() {
         if (vertexBuffer == null) {
             if (!pipeline.info.getVertexFormat().getElements().isEmpty()) {
                 throw new IllegalStateException("Vertex format contains elements but no vertex buffer is bound");
             }
-            return;
+            return true;
         }
-        if (vertexBuffer.isClosed()) throw new IllegalStateException("Vertex buffer has been closed!");
+        if (vertexBuffer.isGone()) return false;
         vertexBuffer.usedSerial = serial;
         bindVertices(vertexBuffer.memory.handle, vertexBuffer.base);
+        return true;
     }
 
     private void bindVertices(long handle, long offset) {
@@ -324,11 +324,12 @@ final class VulkanRenderPass implements RenderPass {
         }
     }
 
-    private void bindIndexBuffer() {
+    private boolean bindIndexBuffer() {
         if (indexBuffer == null) throw new IllegalStateException("Missing index buffer");
-        if (indexBuffer.isClosed()) throw new IllegalStateException("Index buffer has been closed!");
+        if (indexBuffer.isGone()) return false;
         indexBuffer.usedSerial = serial;
         bindIndices(indexBuffer.memory.handle, indexBuffer.base, VulkanConst.indexType(indexType));
+        return true;
     }
 
     private void bindIndices(long handle, long offset, int type) {
