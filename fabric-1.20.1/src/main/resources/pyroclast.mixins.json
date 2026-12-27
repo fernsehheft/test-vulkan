@@ -30,6 +30,7 @@
     "RenderTargetMixin",
     "RenderedBufferMixin",
     "RenderTypeMixin",
+    "ResortTaskMixin",
     "SingleQuadParticleMixin",
     "SpriteCoordinateExpanderAccessor",
     "TickingBlockEntityMixin",
