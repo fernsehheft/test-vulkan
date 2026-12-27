@@ -30,6 +30,7 @@ import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
@@ -281,25 +282,38 @@ public final class Harness {
         run(() -> mc.setScreen(new VideoSettingsScreen(new PauseScreen(true), mc, mc.options)));
         pause(10);
         shot(mc, "menu_video");
-        // The menu is 560 x 330 in the middle of the window: the render distance, "Apply", and then the other pages.
+        // Places in a window of 640 x 360 GUI pixels: the render distance, "Apply", and then the pages.
         int[] distance = new int[1];
         run(() -> distance[0] = mc.options.renderDistance().get());
-        click(mc, 140, -130);
+        click(mc, 517, 65);
         shot(mc, "menu_video_changed");
         run(() -> {
             if (mc.options.renderDistance().get() != distance[0]) LOGGER.error("The render distance changed before it was applied");
         });
-        click(mc, 150, 151);
+        click(mc, 487, 344);
         run(() -> {
             if (mc.options.renderDistance().get() == distance[0]) LOGGER.error("The render distance was not applied");
             mc.options.renderDistance().set(distance[0]);
             mc.options.save();
         });
-        click(mc, -240, -107);
+        // "Fullscreen" makes the resolutions available. "Undo" follows before anything is applied.
+        click(mc, 492, 146);
+        click(mc, 492, 164);
+        shot(mc, "menu_video_list");
+        click(mc, 5, 5);
+        click(mc, 417, 344);
+        click(mc, 100, 86);
         shot(mc, "menu_video_quality");
-        click(mc, -240, -87);
+        click(mc, 100, 106);
         shot(mc, "menu_video_details");
-        click(mc, -240, -41);
+        click(mc, 100, 126);
+        shot(mc, "menu_video_engine");
+        run(() -> "cloud".chars().forEach(c -> mc.screen.charTyped(new CharacterEvent(c, 0))));
+        shot(mc, "menu_video_search");
+        click(mc, 82, 344);
+        shot(mc, "menu_video_hidden");
+        click(mc, 82, 344);
+        click(mc, 450, 41);
         shot(mc, "menu_packs");
         press(mc, "Pack Options...");
         shot(mc, "menu_options");
@@ -313,10 +327,10 @@ public final class Harness {
         shot(mc, "menu_pack_on");
     }
 
-    /** Clicks into the open screen, measured from its middle. */
+    /** Clicks into the open screen, in GUI pixels. */
     private static void click(Minecraft mc, int x, int y) {
         run(() -> {
-            MouseButtonEvent event = new MouseButtonEvent(mc.screen.width / 2.0 + x, mc.screen.height / 2.0 + y, new MouseButtonInfo(0, 0));
+            MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(0, 0));
             if (!mc.screen.mouseClicked(event, false)) LOGGER.error("Nothing to click at {}, {}", x, y);
             else mc.screen.mouseReleased(event);
         });

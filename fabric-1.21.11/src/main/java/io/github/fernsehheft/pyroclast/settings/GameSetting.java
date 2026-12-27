@@ -4,6 +4,7 @@ import io.github.fernsehheft.pyroclast.core.settings.Setting;
 import io.github.fernsehheft.pyroclast.mixin.OptionInstanceAccessor;
 import io.github.fernsehheft.pyroclast.mixin.TooltipAccessor;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import net.minecraft.client.OptionInstance;
@@ -22,6 +23,8 @@ final class GameSetting<T> extends Setting {
     private final Supplier<List<T>> values;
     private final String description;
     private final Runnable afterwards;
+    private BooleanSupplier available = () -> true;
+    private boolean resets = true;
 
     private GameSetting(OptionInstance<T> option, Kind kind, Supplier<List<T>> values, Impact impact, String description, Runnable afterwards) {
         super(option.toString(), kind, impact);
@@ -89,12 +92,38 @@ final class GameSetting<T> extends Setting {
 
     @Override
     protected int current() {
+        return closest(option.get());
+    }
+
+    @Override
+    protected int initial() {
+        return resets ? closest(access().pyroclast$initialValue()) : -1;
+    }
+
+    @Override
+    protected boolean isAvailable() {
+        return available.getAsBoolean();
+    }
+
+    /** The setting can only be changed while the condition is true. */
+    GameSetting<T> when(BooleanSupplier condition) {
+        available = condition;
+        return this;
+    }
+
+    /** Leaves the setting out when others go back to their defaults. */
+    GameSetting<T> withoutReset() {
+        resets = false;
+        return this;
+    }
+
+    private int closest(T wanted) {
         List<T> all = values.get();
-        int index = all.indexOf(option.get());
-        if (index >= 0 || !(option.get() instanceof Number now)) return Math.max(0, index);
+        int index = all.indexOf(wanted);
+        if (index >= 0 || !(wanted instanceof Number number)) return Math.max(0, index);
         index = 0;
         for (int i = 1; i < all.size(); i++) {
-            if (distance(all.get(i), now) < distance(all.get(index), now)) index = i;
+            if (distance(all.get(i), number) < distance(all.get(index), number)) index = i;
         }
         return index;
     }

@@ -267,26 +267,41 @@ public final class TestDriver {
 	private static void menu(String pack) {
 		video();
 		shot("menu-video");
-		// The menu is 560 x 330 in the middle of the window: the render distance, "Apply", and then the other pages.
-		click(140, -130);
+		// Places in a window of 960 x 531 GUI pixels: the render distance, "Apply", and then the pages.
+		click(750, 65);
 		shot("menu-video-changed");
 		int[] distance = new int[1];
 		STEPS.add((mc, t) -> {
 			distance[0] = mc.options.renderDistance().get();
 			return true;
 		});
-		click(150, 151);
+		click(727, 514);
 		STEPS.add((mc, t) -> {
 			if (mc.options.renderDistance().get() == distance[0]) LOGGER.error("[testmod] the render distance was not applied");
 			mc.options.renderDistance().set(distance[0]);
 			mc.options.save();
 			return true;
 		});
-		click(-240, -107);
+		// "Fullscreen" makes the resolutions available. "Undo" follows before anything is applied.
+		click(722, 146);
+		click(722, 164);
+		shot("menu-video-list");
+		click(5, 5);
+		click(657, 514);
+		click(190, 86);
 		shot("menu-video-quality");
-		click(-240, -87);
+		click(190, 106);
 		shot("menu-video-details");
-		click(-240, -61);
+		STEPS.add((mc, t) -> {
+			"cloud".chars().forEach(c -> mc.screen.charTyped((char) c, 0));
+			return true;
+		});
+		wait(3);
+		shot("menu-video-search");
+		click(160, 514);
+		shot("menu-video-hidden");
+		click(160, 514);
+		click(650, 41);
 		shot("menu-packs");
 		press("Pack Options...");
 		shot("menu-options");
@@ -294,7 +309,7 @@ public final class TestDriver {
 		press("No Shader Pack");
 		world("menu-pack-off");
 		video();
-		click(-240, -61);
+		click(650, 41);
 		press(pack);
 		world("menu-pack-on");
 	}
@@ -319,12 +334,11 @@ public final class TestDriver {
 		shot(name);
 	}
 
-	/** Clicks into the open screen, measured from its middle. */
+	/** Clicks into the open screen, in GUI pixels. */
 	private static void click(int x, int y) {
 		STEPS.add((mc, t) -> {
-			double atX = mc.screen.width / 2.0 + x, atY = mc.screen.height / 2.0 + y;
-			if (!mc.screen.mouseClicked(atX, atY, 0)) LOGGER.error("[testmod] nothing to click at {}, {}", x, y);
-			else mc.screen.mouseReleased(atX, atY, 0);
+			if (!mc.screen.mouseClicked(x, y, 0)) LOGGER.error("[testmod] nothing to click at {}, {}", x, y);
+			else mc.screen.mouseReleased(x, y, 0);
 			return true;
 		});
 		wait(10);

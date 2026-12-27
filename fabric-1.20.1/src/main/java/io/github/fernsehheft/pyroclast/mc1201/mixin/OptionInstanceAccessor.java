@@ -13,4 +13,7 @@ public interface OptionInstanceAccessor<T> {
 
 	@Accessor("tooltip")
 	OptionInstance.TooltipSupplier<T> pyroclast$tooltip();
+
+	@Accessor("initialValue")
+	T pyroclast$initialValue();
 }

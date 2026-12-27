@@ -10,10 +10,12 @@ import net.minecraft.network.chat.Component;
 /** The video mode for fullscreen. The first value leaves the monitor as it is. */
 final class ResolutionSetting extends Setting {
 	private final Window window;
+	private final Setting fullscreen;
 
-	ResolutionSetting(Window window) {
-		super(Component.translatable("options.fullscreen.resolution").getString(), Kind.SLIDER, Impact.HIGH);
+	ResolutionSetting(Window window, Setting fullscreen) {
+		super(Component.translatable("options.fullscreen.resolution").getString(), Kind.LIST, Impact.HIGH);
 		this.window = window;
+		this.fullscreen = fullscreen;
 	}
 
 	@Override
@@ -26,6 +28,16 @@ final class ResolutionSetting extends Setting {
 	protected int current() {
 		Monitor monitor = window.findBestMonitor();
 		return monitor == null ? 0 : window.getPreferredFullscreenVideoMode().map(mode -> monitor.getVideoModeIndex(mode) + 1).orElse(0);
+	}
+
+	@Override
+	protected int initial() {
+		return 0;
+	}
+
+	@Override
+	protected boolean isAvailable() {
+		return fullscreen.index() == 1;
 	}
 
 	@Override

@@ -5,7 +5,11 @@ package io.github.fernsehheft.pyroclast.core.settings;
  * the game gets it when the changes are applied. Values are known by their index.
  */
 public abstract class Setting {
-    public enum Kind { SWITCH, CHOICE, SLIDER }
+    public enum Kind {
+        SWITCH, CHOICE, SLIDER,
+        /** Many values without an order, shown in a list that opens. */
+        LIST
+    }
 
     public enum Impact { NONE, LOW, MEDIUM, HIGH }
 
@@ -34,13 +38,23 @@ public abstract class Setting {
     /** Gives the chosen value to the game. */
     protected abstract void set(int index);
 
+    /** The value of a new installation, or -1 if it should not be offered. */
+    protected int initial() {
+        return -1;
+    }
+
+    /** False while the setting has no effect because of another one. */
+    protected boolean isAvailable() {
+        return true;
+    }
+
     /** Work that is needed after a change, and only once if several settings share it. May be null. */
     protected Runnable afterwards() {
         return null;
     }
 
     public final boolean isUsable() {
-        return count() > 1;
+        return count() > 1 && isAvailable();
     }
 
     public final int index() {
@@ -61,6 +75,15 @@ public abstract class Setting {
 
     public final void choose(int index) {
         if (isUsable()) chosen = Math.max(0, Math.min(count() - 1, index));
+    }
+
+    public final boolean canReset() {
+        return isUsable() && initial() >= 0 && initial() != index();
+    }
+
+    /** Chooses the value of a new installation. */
+    public final void reset() {
+        if (canReset()) choose(initial());
     }
 
     /** Goes on by some values. A slider stops at its ends, the others start again. */

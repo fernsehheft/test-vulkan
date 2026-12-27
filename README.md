@@ -20,7 +20,9 @@ The mods are on the [releases page](https://github.com/fernsehheft/test-vulkan/r
 
 Options, Video Settings opens Pyroclast's own screen with all of the game's video
 settings. Changes are used after pressing Apply or when leaving the screen, and
-Undo takes them back. A right click goes to the previous value.
+Undo takes them back. A right click goes to the previous value, and the arrow at
+the end of a line goes back to the default. Typing searches the settings of all
+pages, and Hide UI shows the world behind the screen.
 
 ## Shader packs
 

@@ -6,6 +6,7 @@ import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
 import io.github.fernsehheft.pyroclast.core.settings.Toggle;
 import io.github.fernsehheft.pyroclast.core.settings.UpscalingSetting;
+import io.github.fernsehheft.pyroclast.core.shaderpack.PackLibrary;
 import io.github.fernsehheft.pyroclast.shaders.ShaderScreen;
 import io.github.fernsehheft.pyroclast.shaders.Shaders;
 import java.util.List;
@@ -14,10 +15,12 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.GraphicsPreset;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.GpuWarnlistManager;
@@ -36,8 +39,8 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
     public VideoScreen(Screen parent) {
         super(Component.translatable("options.videoTitle"));
         this.parent = parent;
-        String version = FabricLoader.getInstance().getModContainer("pyroclast").map(mod -> " " + mod.getMetadata().getVersion().getFriendlyString()).orElse("");
-        menu = new SettingsMenu(title.getString(), "Pyroclast" + version, this);
+        String version = FabricLoader.getInstance().getModContainer("pyroclast").map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+        menu = new SettingsMenu("Pyroclast", version, this);
         pages(Minecraft.getInstance());
     }
 
@@ -47,16 +50,17 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
             mc.updateMaxMipLevel(o.mipmapLevels().get());
             mc.delayTextureReload();
         };
-        preset = GameSetting.of(o.graphicsPreset(), HIGH, "Sets the distances and all of Quality at once, as soon as it is applied.");
+        preset = GameSetting.of(o.graphicsPreset(), HIGH, "Sets the distances and all of Quality at once, as soon as it is applied.").withoutReset();
         transparency = GameSetting.of(o.improvedTransparency(), MEDIUM, "");
+        GameSetting<Boolean> fullscreen = GameSetting.of(o.fullscreen(), NONE, "Uses the whole screen.");
         menu.page("General",
                 GameSetting.of(o.renderDistance(), HIGH, "How far you can see. Every step adds more chunks than the one before."),
                 GameSetting.of(o.simulationDistance(), HIGH, "How far away animals, plants and machines still move and grow. This costs processor time, not graphics."),
                 GameSetting.of(o.gamma(), NONE, "How bright dark places look."),
                 null,
                 GameSetting.of(o.guiScale(), NONE, "The size of menus, texts and the hotbar."),
-                GameSetting.of(o.fullscreen(), NONE, "Uses the whole screen."),
-                new ResolutionSetting(mc.getWindow()),
+                fullscreen,
+                new ResolutionSetting(mc.getWindow(), fullscreen),
                 null,
                 GameSetting.of(o.framerateLimit(), IntStream.rangeClosed(1, 26).mapToObj(i -> i * 10).toList(), NONE,
                         "The most frames drawn per second. A limit keeps the graphics card cooler and quieter.", null),
@@ -65,6 +69,7 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                 null,
                 GameSetting.of(o.attackIndicator(), NONE, "Where to show how far your weapon has recharged."),
                 GameSetting.of(o.showAutosaveIndicator(), NONE, "Shows a note while the world is being saved."));
+        GameSetting<TextureFilteringMethod> filtering = GameSetting.of(o.textureFiltering(), null, LOW, "", textures);
         menu.page("Quality",
                 preset,
                 null,
@@ -77,8 +82,9 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                 GameSetting.of(o.biomeBlendRadius(), LOW, "How softly the colors of grass and water change between biomes. Large values make chunks load more slowly."),
                 transparency,
                 null,
-                GameSetting.of(o.textureFiltering(), null, LOW, "", textures),
-                GameSetting.of(o.maxAnisotropyBit(), null, LOW, "Only used with anisotropic texture filtering.", textures),
+                filtering,
+                GameSetting.of(o.maxAnisotropyBit(), null, LOW, "Only used with anisotropic texture filtering.", textures)
+                        .when(() -> filtering.value(filtering.index()) == TextureFilteringMethod.ANISOTROPIC),
                 GameSetting.of(o.mipmapLevels(), null, LOW, "Smaller versions of the textures for blocks far away, so that they do not flicker.", textures),
                 null,
                 new UpscalingSetting(Shaders.library()));
@@ -93,8 +99,13 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                 GameSetting.of(o.chunkSectionFadeInTime(), IntStream.rangeClosed(0, 40).mapToObj(i -> i / 20.0).toList(), NONE, "", null));
         menu.page("Engine",
                 new Toggle("Skip Hidden Sides", HIGH, "Leaves out sides of blocks that point away from you. This relieves the graphics card. Chunks that are already loaded follow when they change. Switch it off if sides of blocks are missing.",
-                        () -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on));
-        menu.link("Shader Packs...", () -> mc.setScreen(new ShaderScreen(this)));
+                        () -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on).withDefault(true));
+        menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
+    }
+
+    private static String activePack() {
+        PackLibrary library = Shaders.library();
+        return library.isEnabled() && library.names().contains(library.selected()) ? library.selected() : "";
     }
 
     /** Asks before improved transparency is switched on, if the game knows of problems with the graphics card. */
@@ -143,6 +154,13 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
     @Override
     public void onClose() {
         menu.done();
+    }
+
+    /** The game is only blurred, because the menu brings its own dark areas. */
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (minecraft.level == null) renderPanorama(graphics, partialTick);
+        if (!menu.isHidden()) renderBlurredBackground(graphics);
     }
 
     @Override
@@ -207,5 +225,10 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
     @Override
     public boolean keyPressed(KeyEvent event) {
         return menu.keyPressed(event.key(), event.hasShiftDown()) || super.keyPressed(event);
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        return menu.charTyped(event.codepoint()) || super.charTyped(event);
     }
 }

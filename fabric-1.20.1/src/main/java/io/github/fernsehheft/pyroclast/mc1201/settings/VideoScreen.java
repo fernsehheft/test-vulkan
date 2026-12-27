@@ -2,10 +2,14 @@ package io.github.fernsehheft.pyroclast.mc1201.settings;
 
 import static io.github.fernsehheft.pyroclast.core.settings.Setting.Impact.*;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
 import io.github.fernsehheft.pyroclast.core.settings.UpscalingSetting;
+import io.github.fernsehheft.pyroclast.core.shaderpack.PackLibrary;
+import io.github.fernsehheft.pyroclast.mc1201.mixin.GameRendererAccessor;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.ShaderScreen;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
+import java.io.IOException;
 import java.util.List;
 import java.util.stream.IntStream;
 import net.fabricmc.loader.api.FabricLoader;
@@ -16,23 +20,34 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.GpuWarnlistManager;
+import net.minecraft.client.renderer.PanoramaRenderer;
+import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 
 /** Takes the place of the game's own video settings. */
 public final class VideoScreen extends Screen implements SettingsMenu.Host {
 	private final Screen parent;
 	private final SettingsMenu menu;
+	private static final ResourceLocation BLUR = new ResourceLocation("shaders/post/blur.json");
+
+	private final PanoramaRenderer panorama = new PanoramaRenderer(TitleScreen.CUBE_MAP);
+	/** The effect that blurs the world, or null. */
+	private PostChain blur;
+	private boolean blurFailed;
 	private GameSetting<GraphicsStatus> graphics;
 
 	public VideoScreen(Screen parent) {
 		super(Component.translatable("options.videoTitle"));
 		this.parent = parent;
-		String version = FabricLoader.getInstance().getModContainer("pyroclast").map(mod -> " " + mod.getMetadata().getVersion().getFriendlyString()).orElse("");
-		menu = new SettingsMenu(title.getString(), "Pyroclast" + version, this);
+		String version = FabricLoader.getInstance().getModContainer("pyroclast").map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+		menu = new SettingsMenu("Pyroclast", version, this);
 		pages(Minecraft.getInstance());
 	}
 
@@ -45,14 +60,15 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 		Runnable resize = mc::resizeDisplay;
 		Runnable redraw = mc.levelRenderer::allChanged;
 		graphics = GameSetting.of(o.graphicsMode(), null, MEDIUM, "", redraw);
+		GameSetting<Boolean> fullscreen = GameSetting.of(o.fullscreen(), NONE, "Uses the whole screen.");
 		menu.page("General",
 				GameSetting.of(o.renderDistance(), HIGH, "How far you can see. Every step adds more chunks than the one before."),
 				GameSetting.of(o.simulationDistance(), HIGH, "How far away animals, plants and machines still move and grow. This costs processor time, not graphics."),
 				GameSetting.of(o.gamma(), NONE, "How bright dark places look."),
 				null,
 				GameSetting.of(o.guiScale(), null, NONE, "The size of menus, texts and the hotbar.", resize),
-				GameSetting.of(o.fullscreen(), NONE, "Uses the whole screen."),
-				new ResolutionSetting(mc.getWindow()),
+				fullscreen,
+				new ResolutionSetting(mc.getWindow(), fullscreen),
 				null,
 				GameSetting.of(o.framerateLimit(), IntStream.rangeClosed(1, 26).mapToObj(i -> i * 10).toList(), NONE,
 						"The most frames drawn per second. A limit keeps the graphics card cooler and quieter.", null),
@@ -81,7 +97,12 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				GameSetting.of(o.fovEffectScale(), GameSetting.PERCENTS, NONE, "", null),
 				GameSetting.of(o.glintSpeed(), NONE, ""),
 				GameSetting.of(o.glintStrength(), NONE, ""));
-		menu.link("Shader Packs...", () -> mc.setScreen(new ShaderScreen(this)));
+		menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
+	}
+
+	private static String activePack() {
+		PackLibrary library = Shaders.library();
+		return library.isEnabled() && library.names().contains(library.selected()) ? library.selected() : "";
 	}
 
 	/** Asks before the best graphics are switched on, if the game knows of problems with the graphics card. */
@@ -127,11 +148,70 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 		menu.done();
 	}
 
+	/** The menu brings its own dark areas, so the world behind it is only blurred. */
+	private void updateBlur() {
+		GameRenderer renderer = minecraft.gameRenderer;
+		if (minecraft.level == null || blurFailed) return;
+		if (menu.isHidden()) {
+			endBlur();
+		} else if (blur == null || renderer.currentEffect() != blur) {
+			((GameRendererAccessor) renderer).pyroclast$loadEffect(BLUR);
+			blur = renderer.currentEffect();
+			blurFailed = blur == null || !endWithBlit(blur);
+			if (blurFailed) endBlur();
+		}
+	}
+
+	/**
+	 * The blend mode of the last pass stays, and with that of "blur" the game would draw the dark edges of the HUD
+	 * as an opaque picture over the world. Its other effects end with "blit", which avoids that.
+	 */
+	private boolean endWithBlit(PostChain effect) {
+		RenderTarget main = minecraft.getMainRenderTarget();
+		effect.addTempTarget("pyroclast", main.width, main.height);
+		RenderTarget copy = effect.getTempTarget("pyroclast");
+		try {
+			effect.addPass("blit", main, copy);
+			effect.addPass("blit", copy, main);
+		} catch (IOException e) {
+			return false;
+		}
+		// Gives the new passes their matrix.
+		effect.resize(main.width, main.height);
+		return true;
+	}
+
+	/** Goes back to the effect the game would show, such as the view of a creeper. */
+	private void endBlur() {
+		if (blur == null) return;
+		if (minecraft.gameRenderer.currentEffect() == blur) {
+			minecraft.gameRenderer.checkEntityPostEffect(minecraft.options.getCameraType().isFirstPerson() ? minecraft.getCameraEntity() : null);
+		}
+		blur = null;
+	}
+
+	@Override
+	protected void init() {
+		updateBlur();
+	}
+
+	@Override
+	public void tick() {
+		updateBlur();
+	}
+
+	@Override
+	public void removed() {
+		endBlur();
+	}
+
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		renderBackground(graphics);
+		if (minecraft.level == null) panorama.render(partialTick, 1);
 		super.render(graphics, mouseX, mouseY, partialTick);
+		graphics.pose().pushPose();
 		menu.draw(new Canvas(graphics, font), width, height, mouseX, mouseY);
+		graphics.pose().popPose();
 	}
 
 	private record Canvas(GuiGraphics graphics, Font font) implements SettingsMenu.Canvas {
@@ -164,6 +244,12 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 		public void endClip() {
 			graphics.disableScissor();
 		}
+
+		/** Texts write their depth, and would cover the list otherwise. */
+		@Override
+		public void raise() {
+			graphics.pose().translate(0, 0, 100);
+		}
 	}
 
 	@Override
@@ -190,5 +276,10 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 	@Override
 	public boolean keyPressed(int key, int scancode, int modifiers) {
 		return menu.keyPressed(key, hasShiftDown()) || super.keyPressed(key, scancode, modifiers);
+	}
+
+	@Override
+	public boolean charTyped(char character, int modifiers) {
+		return menu.charTyped(character) || super.charTyped(character, modifiers);
 	}
 }

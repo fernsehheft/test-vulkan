@@ -25,6 +25,11 @@ public final class UpscalingSetting extends Setting {
     }
 
     @Override
+    protected int initial() {
+        return Upscaling.OFF.ordinal();
+    }
+
+    @Override
     protected String label(int index) {
         return VALUES[index < 0 ? current() : index].title;
     }

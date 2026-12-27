@@ -4,6 +4,27 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.5.1
+
+- The video settings have a new look: pages on the left, thin sliders, and a search
+  for settings of all pages. An arrow at the end of a line goes back to the
+  default, Hide UI shows the world behind the screen, and Shader Packs is a tab at
+  the top.
+- Resolutions are now chosen from a list, and only while Fullscreen is on.
+- 1.20.1: The world behind the video settings is blurred.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Tested** in both versions on one computer (RTX 3060, Windows), without other
+mods: all pages, search, changing and applying the render distance, the list of
+resolutions, Hide UI, and the way to the shader packs. Not tested in the game:
+every single setting, fullscreen, and the screen together with other mods.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.5.0
 
 - Upscaling for shader packs: the pack draws fewer pixels, and AMD FSR 1 enlarges

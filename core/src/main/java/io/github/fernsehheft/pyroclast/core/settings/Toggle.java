@@ -8,12 +8,24 @@ public final class Toggle extends Setting {
     private final String description;
     private final BooleanSupplier get;
     private final Consumer<Boolean> set;
+    private int initial = -1;
 
     public Toggle(String name, Impact impact, String description, BooleanSupplier get, Consumer<Boolean> set) {
         super(name, Kind.SWITCH, impact);
         this.description = description;
         this.get = get;
         this.set = set;
+    }
+
+    /** The player can go back to this value. */
+    public Toggle withDefault(boolean on) {
+        initial = on ? 1 : 0;
+        return this;
+    }
+
+    @Override
+    protected int initial() {
+        return initial;
     }
 
     @Override

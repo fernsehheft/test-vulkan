@@ -28,6 +28,7 @@ class SettingsMenuTest implements SettingsMenu.Host, SettingsMenu.Canvas {
         @Override protected String label(int index) { return "=" + (index < 0 ? value : index); }
         @Override protected String description(int index) { return "About " + name; }
         @Override protected void set(int index) { value = index; }
+        @Override protected int initial() { return 0; }
         @Override protected Runnable afterwards() { return afterwards; }
     }
 
@@ -49,7 +50,7 @@ class SettingsMenuTest implements SettingsMenu.Host, SettingsMenu.Canvas {
         Setting[] many = new Setting[40];
         for (int i = 0; i < many.length; i++) many[i] = new Number("Line " + i, Setting.Kind.SWITCH, 0, 1, null);
         menu.page("Many", many);
-        menu.link("Shader Packs...", () -> events.add("shaders"));
+        menu.link("Shader Packs", () -> events.add("shaders"));
         draw(0, 0);
     }
 
@@ -144,10 +145,63 @@ class SettingsMenuTest implements SettingsMenu.Host, SettingsMenu.Canvas {
         click("Quality", 0, 0);
         click("Clouds", 0, 1);
         assertEquals(2, clouds.index());
-        click(">", 0, 0);
+        click("Clouds", 0, 0);
         assertEquals(0, clouds.index());
-        click("<", 0, 0);
+        // The last part of the line below the value.
+        click("=0", 45, 0);
         assertEquals(2, clouds.index());
+    }
+
+    @Test
+    void searchFindsSettingsOfAllPages() {
+        for (char c : "clou".toCharArray()) assertTrue(menu.charTyped(c));
+        draw(0, 0);
+        assertTrue(texts.containsKey("Clouds"));
+        assertFalse(texts.containsKey("Distance"));
+        for (int i = 0; i < 4; i++) menu.keyPressed(SettingsMenu.KEY_BACKSPACE, false);
+        draw(0, 0);
+        assertTrue(texts.containsKey("Distance"));
+        for (char c : "what?".toCharArray()) menu.charTyped(c);
+        draw(0, 0);
+        assertTrue(texts.containsKey("Nothing found"));
+        assertTrue(menu.keyPressed(SettingsMenu.KEY_ESCAPE, false));
+        assertFalse(menu.keyPressed(SettingsMenu.KEY_ESCAPE, false));
+        draw(0, 0);
+        assertTrue(texts.containsKey("Distance"));
+    }
+
+    @Test
+    void listsOpenAndCloseAgain() {
+        Number modes = new Number("Resolution", Setting.Kind.LIST, 0, 50, null);
+        menu.page("Screen", modes);
+        draw(0, 0);
+        click("Screen", 0, 0);
+        click("Resolution", 0, 0);
+        click("=5", 0, 0);
+        assertEquals(5, modes.index());
+        click("Resolution", 0, 0);
+        menu.mousePressed(1, 1, 0);
+        assertEquals(5, modes.index());
+        click("Undo", 0, 0);
+        assertEquals(0, modes.index());
+    }
+
+    @Test
+    void hidingLeavesOnlyOneButton() {
+        click("Hide UI", 0, 0);
+        assertTrue(menu.isHidden());
+        assertEquals(java.util.Set.of("Show UI"), texts.keySet());
+        click("Show UI", 0, 0);
+        assertTrue(texts.containsKey("Distance"));
+    }
+
+    @Test
+    void resetGoesBackToTheDefault() {
+        assertTrue(distance.canReset());
+        distance.reset();
+        assertFalse(distance.canReset());
+        click("Apply", 0, 0);
+        assertEquals(0, distance.value);
     }
 
     @Test
@@ -159,7 +213,7 @@ class SettingsMenuTest implements SettingsMenu.Host, SettingsMenu.Canvas {
     @Test
     void linksOpenWithoutLosingChanges() {
         sync.choose(1);
-        click("Shader Packs...", 0, 0);
+        click("Shader Packs", 0, 0);
         assertEquals(List.of("shaders"), events);
         assertTrue(sync.isChanged());
         assertTrue(texts.containsKey("VSync"));
@@ -205,7 +259,7 @@ class SettingsMenuTest implements SettingsMenu.Host, SettingsMenu.Canvas {
         width = 320;
         height = 240;
         draw(0, 0);
-        for (String text : List.of("Distance", "VSync", "Undo", "Apply", "Done", "=10")) assertTrue(texts.containsKey(text), text);
+        for (String text : List.of("Distance", "VSync", "Hide UI", "Undo", "Apply", "Done", "=10")) assertTrue(texts.containsKey(text), text);
         texts.forEach((text, at) -> assertTrue(at[0] >= 0 && at[0] + width(text) <= width && at[1] >= 0 && at[1] + 8 <= height, text));
     }
 
