@@ -65,6 +65,8 @@ public final class PackSession {
     private final VulkanDevice device;
     private final Map<String, World> worlds = new HashMap<>();
     private final TerrainRenderer shadowTerrain;
+    private final ShadowReach shadowReach = new ShadowReach();
+    private final List<RenderSection> shadowSections = new ArrayList<>();
     private final int[] ids = new int[4];
     private final PassBinder binder = new PassBinder();
     private @Nullable World world;
@@ -145,7 +147,7 @@ public final class PackSession {
      * @param entities draws everything that is not terrain
      */
     public void drawShadow(RenderSection[] sections, double x, double y, double z, Runnable entities) {
-        List<RenderSection> near = inShadow(sections, x, y, z);
+        findShadowSections(sections, x, y, z);
         GpuBufferSlice projection = RenderSystem.getProjectionMatrixBuffer();
         ProjectionType type = RenderSystem.getProjectionType();
         stage = Stage.SHADOW;
@@ -153,7 +155,7 @@ public final class PackSession {
         RenderSystem.setProjectionMatrix(matrix(values.shadowProjection), ProjectionType.ORTHOGRAPHIC);
         RenderSystem.getModelViewStack().pushMatrix().set(values.shadowModelView);
         try {
-            ChunkSectionsToRender terrain = shadowTerrain.prepare(near, values.shadowModelView, x, y, z);
+            ChunkSectionsToRender terrain = shadowTerrain.prepare(shadowSections, values.shadowModelView, x, y, z);
             var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             if (terrain != null) shadowTerrain.draw(terrain, ChunkSectionLayerGroup.OPAQUE, sampler);
             entities.run();
@@ -178,21 +180,17 @@ public final class PackSession {
         }
     }
 
-    /** The sections with a mesh that can throw a shadow into the map, from near to far. */
-    private List<RenderSection> inShadow(RenderSection[] sections, double x, double y, double z) {
-        Matrix4f toMap = new Matrix4f(values.shadowProjection).mul(values.shadowModelView);
-        float distance = world.renderer.shadowDistance();
-        // Half the diagonal of a section in units of the map.
-        float margin = 13.9f / distance;
-        List<RenderSection> result = new ArrayList<>();
-        Vector4f p = new Vector4f();
+    /** Chooses the sections with a mesh that can throw a shadow into the map. */
+    private void findShadowSections(RenderSection[] sections, double x, double y, double z) {
+        // Read before the sections, so that a change in the meantime is noticed in the next frame.
+        int meshes = VisibleSections.meshVersion();
+        if (!shadowReach.update(sections, meshes, values.shadowProjection, values.shadowModelView, world.renderer.shadowDistance(), x, y, z)) return;
+        shadowSections.clear();
         for (RenderSection section : sections) {
             if (section == null || !section.getSectionMesh().hasRenderableLayers()) continue;
             BlockPos origin = section.getRenderOrigin();
-            toMap.transform(p.set((float) (origin.getX() + 8 - x), (float) (origin.getY() + 8 - y), (float) (origin.getZ() + 8 - z), 1));
-            if (Math.abs(p.x) <= 1 + margin && Math.abs(p.y) <= 1 + margin) result.add(section);
+            if (shadowReach.contains(origin.getX(), origin.getY(), origin.getZ())) shadowSections.add(section);
         }
-        return result;
     }
 
     public void beginWorld() {

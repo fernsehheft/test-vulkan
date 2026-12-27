@@ -40,7 +40,7 @@ abstract class RenderChunkMixin implements SectionMeshes.Owner {
 	@Inject(method = "reset", at = @At("TAIL"))
 	private void pyroclast$sectionReset(CallbackInfo ci) {
 		pyroclast$meshes().changed();
-		TerrainRenderer.invalidate();
+		TerrainRenderer.meshChanged();
 	}
 
 	/** This gives it the new place, after the reset. */

@@ -3,7 +3,9 @@ package io.github.fernsehheft.pyroclast.mc1201.settings;
 import static io.github.fernsehheft.pyroclast.core.settings.Setting.Impact.*;
 
 import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
+import io.github.fernsehheft.pyroclast.core.settings.UpscalingSetting;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.ShaderScreen;
+import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
 import java.util.List;
 import java.util.stream.IntStream;
 import net.fabricmc.loader.api.FabricLoader;
@@ -66,7 +68,9 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				GameSetting.of(o.particles(), MEDIUM, "How many particles there are, for example smoke and splashes."),
 				GameSetting.of(o.ambientOcclusion(), LOW, "Soft shadows in corners and smooth light on blocks."),
 				GameSetting.of(o.biomeBlendRadius(), LOW, "How softly the colors of grass and water change between biomes. Large values make chunks load more slowly."),
-				GameSetting.of(o.mipmapLevels(), null, LOW, "Smaller versions of the textures for blocks far away, so that they do not flicker.", textures));
+				GameSetting.of(o.mipmapLevels(), null, LOW, "Smaller versions of the textures for blocks far away, so that they do not flicker.", textures),
+				null,
+				new UpscalingSetting(Shaders.library()));
 		menu.page("Details",
 				GameSetting.of(o.entityDistanceScaling(), IntStream.rangeClosed(2, 20).mapToObj(i -> i / 4.0).toList(), MEDIUM,
 						"How far away animals, monsters and items are still drawn.", null),

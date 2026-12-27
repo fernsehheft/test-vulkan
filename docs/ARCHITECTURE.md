@@ -31,6 +31,12 @@ the format's documentation and contains no code from those mods.
 - `PackRenderer` owns the color buffers, depth textures and shadow map, and runs
   the passes. A frame is: shadow map, opaque geometry, hand, `deferred`,
   translucent geometry, `composite`, `final`.
+- With `Upscaling`, `PackRenderer` works at a smaller size than the window. Its
+  last picture goes through `Upscaler`, which runs the two passes of AMD FSR 1
+  (enlarge, sharpen) and writes to the game's target. The game draws menus
+  afterwards at full size. Block textures get a mip bias to stay detailed.
+- `ShadowReach` chooses the sections for the shadow map. The choice is kept until a
+  mesh changes, or the sun or the player has moved enough.
 - Values that the game's vertices lack (`mc_midTexCoord`, `at_tangent`,
   `at_midBlock`) are computed in the vertex shader, which reads the other corners
   of the quad from the vertex buffer. Block numbers (`mc_Entity`) are stored in

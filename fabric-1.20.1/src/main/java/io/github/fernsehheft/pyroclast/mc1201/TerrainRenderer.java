@@ -16,13 +16,17 @@ import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
  */
 public final class TerrainRenderer {
 	private static final Layers VISIBLE = new Layers();
-	/** What throws shadows with a shader pack, for the whole surroundings, or null while the visible sections are drawn. */
+	/** What throws shadows with a shader pack, for the whole surroundings. */
+	private static final Layers SHADOW = new Layers();
+	/** {@link #SHADOW} while the shadow map is drawn, otherwise null. */
 	private static Layers shadow;
 
 	/** Raised by any thread whenever the visible sections or their meshes change. */
 	private static volatile int version;
 	/** Raised by any thread whenever a section has to be built again. */
 	private static volatile int dirtyVersion;
+	/** The same for meshes only. */
+	private static volatile int meshVersion;
 
 	private static final ObjectArrayList<LevelRenderer.RenderChunkInfo> DIRTY = new ObjectArrayList<>();
 	private static int dirtyViewVersion = -1;
@@ -70,13 +74,26 @@ public final class TerrainRenderer {
 		version++;
 	}
 
-	/** Until this is called with null, layers consist of these sections. */
-	public static void drawInstead(List<ChunkRenderDispatcher.RenderChunk> sections) {
-		shadow = null;
-		if (sections == null) return;
-		shadow = new Layers();
-		shadow.clear();
-		for (ChunkRenderDispatcher.RenderChunk section : sections) shadow.add(SectionMeshes.of(section));
+	/** A section has another mesh or moved. */
+	public static synchronized void meshChanged() {
+		meshVersion++;
+		version++;
+	}
+
+	public static int meshVersion() {
+		return meshVersion;
+	}
+
+	/**
+	 * Until this is called with null, layers consist of these sections.
+	 *
+	 * @param changed whether the sections or their meshes differ from the last time
+	 */
+	public static void drawInstead(List<ChunkRenderDispatcher.RenderChunk> sections, boolean changed) {
+		shadow = sections == null ? null : SHADOW;
+		if (!changed) return;
+		SHADOW.clear();
+		for (ChunkRenderDispatcher.RenderChunk section : sections) SHADOW.add(SectionMeshes.of(section));
 	}
 
 	public static synchronized void sectionDirty() {

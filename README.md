@@ -30,6 +30,10 @@ Packs in the OptiFine/Iris format can be used without Sodium or Iris:
 2. Drop the pack's zip file onto the window, or press Open Folder and put it there.
 3. Click the pack. Pack Options changes its settings.
 
+If the graphics card is too slow for a pack, set Shader Pack Upscaling in the video
+settings (page Quality) or on the screen with the packs. The pack then draws fewer
+pixels, and the picture is enlarged with AMD FSR 1. Menus stay sharp.
+
 Not every pack works yet. See the limits in the [changelog](CHANGELOG.md).
 
 ## Layout
@@ -57,3 +61,6 @@ The mod jars are written to `fabric-*/build/libs/`.
 ## License
 
 [MIT](LICENSE)
+
+AMD FidelityFX Super Resolution 1.0 is included unmodified, also under the MIT
+license: [license](core/src/main/resources/io/github/fernsehheft/pyroclast/core/shaderpack/fsr/LICENSE.txt).

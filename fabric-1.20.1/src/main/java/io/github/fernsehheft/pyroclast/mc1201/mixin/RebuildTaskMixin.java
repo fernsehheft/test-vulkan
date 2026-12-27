@@ -58,6 +58,6 @@ abstract class RebuildTaskMixin {
 		target = "Ljava/util/concurrent/atomic/AtomicReference;set(Ljava/lang/Object;)V", shift = At.Shift.AFTER, remap = false))
 	private void pyroclast$compiled(CallbackInfoReturnable<?> cir) {
 		((SectionMeshes.Owner) field_20839).pyroclast$meshes().changed();
-		TerrainRenderer.invalidate();
+		TerrainRenderer.meshChanged();
 	}
 }

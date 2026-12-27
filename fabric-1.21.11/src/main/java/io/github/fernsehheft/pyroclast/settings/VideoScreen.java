@@ -5,7 +5,9 @@ import static io.github.fernsehheft.pyroclast.core.settings.Setting.Impact.*;
 import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
 import io.github.fernsehheft.pyroclast.core.settings.Toggle;
+import io.github.fernsehheft.pyroclast.core.settings.UpscalingSetting;
 import io.github.fernsehheft.pyroclast.shaders.ShaderScreen;
+import io.github.fernsehheft.pyroclast.shaders.Shaders;
 import java.util.List;
 import java.util.stream.IntStream;
 import net.fabricmc.loader.api.FabricLoader;
@@ -77,7 +79,9 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                 null,
                 GameSetting.of(o.textureFiltering(), null, LOW, "", textures),
                 GameSetting.of(o.maxAnisotropyBit(), null, LOW, "Only used with anisotropic texture filtering.", textures),
-                GameSetting.of(o.mipmapLevels(), null, LOW, "Smaller versions of the textures for blocks far away, so that they do not flicker.", textures));
+                GameSetting.of(o.mipmapLevels(), null, LOW, "Smaller versions of the textures for blocks far away, so that they do not flicker.", textures),
+                null,
+                new UpscalingSetting(Shaders.library()));
         menu.page("Details",
                 GameSetting.of(o.entityDistanceScaling(), IntStream.rangeClosed(2, 20).mapToObj(i -> i / 4.0).toList(), MEDIUM,
                         "How far away animals, monsters and items are still drawn.", null),

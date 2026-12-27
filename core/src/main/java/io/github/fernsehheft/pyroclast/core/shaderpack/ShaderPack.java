@@ -55,6 +55,7 @@ public final class ShaderPack {
     public final class Dimension {
         private final String folder;
         private final Map<String, Program> programs = new HashMap<>();
+        private final Map<String, List<String>> passes = new HashMap<>();
         public final Settings settings = new Settings();
 
         private Dimension(String folder) {
@@ -128,6 +129,10 @@ public final class ShaderPack {
 
         /** The passes of a kind such as "composite" in the order in which they run. */
         public List<String> passes(String kind) {
+            return passes.computeIfAbsent(kind, this::findPasses);
+        }
+
+        private List<String> findPasses(String kind) {
             List<String> result = new ArrayList<>();
             for (int i = 0; i < 100; i++) {
                 String name = kind + (i == 0 ? "" : i);

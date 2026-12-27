@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import io.github.fernsehheft.pyroclast.core.gl.GlPackSession;
 import io.github.fernsehheft.pyroclast.core.shaderpack.Horizon;
+import io.github.fernsehheft.pyroclast.core.shaderpack.ShadowReach;
 import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
 import io.github.fernsehheft.pyroclast.mc1201.SectionSet;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
@@ -43,7 +44,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -67,6 +67,14 @@ abstract class LevelRendererMixin {
 	@Shadow
 	@Final
 	private BlockEntityRenderDispatcher blockEntityRenderDispatcher;
+
+	@Unique
+	private final ShadowReach pyroclast$shadowReach = new ShadowReach();
+	/** What throws shadows with a shader pack, visible or not. */
+	@Unique
+	private final List<ChunkRenderDispatcher.RenderChunk> pyroclast$shadowSections = new ArrayList<>();
+	@Unique
+	private final List<BlockEntity> pyroclast$shadowBlockEntities = new ArrayList<>();
 
 	@Shadow
 	public abstract void graphicsChanged();
@@ -112,54 +120,55 @@ abstract class LevelRendererMixin {
 		PoseStack pose = new PoseStack();
 		pose.last().pose().set(values.shadowModelView);
 		pose.last().normal().set(values.shadowModelView);
-		List<ChunkRenderDispatcher.RenderChunk> near = pyroclast$inShadow(values, session.step().shadowDistance(), eye);
+		boolean changed = pyroclast$findShadowSections(values, session.step().shadowDistance(), eye);
 		RenderSystem.setProjectionMatrix(shadowProjection, VertexSorting.ORTHOGRAPHIC_Z);
-		TerrainRenderer.drawInstead(near);
+		TerrainRenderer.drawInstead(pyroclast$shadowSections, changed);
 		try {
 			renderChunkLayer(RenderType.solid(), pose, eye.x, eye.y, eye.z, shadowProjection);
 			renderChunkLayer(RenderType.cutoutMipped(), pose, eye.x, eye.y, eye.z, shadowProjection);
 			renderChunkLayer(RenderType.cutout(), pose, eye.x, eye.y, eye.z, shadowProjection);
-			if (session.pack.properties().flag("shadowEntities", true)) pyroclast$drawEntities(near, pose, eye, partialTick, session.step().shadowDistance());
+			if (session.pack.properties().flag("shadowEntities", true)) pyroclast$drawEntities(pose, eye, partialTick, session.step().shadowDistance());
 			session.step().splitShadow();
 			renderChunkLayer(RenderType.translucent(), pose, eye.x, eye.y, eye.z, shadowProjection);
 		} finally {
-			TerrainRenderer.drawInstead(null);
+			TerrainRenderer.drawInstead(null, false);
 			RenderSystem.setProjectionMatrix(projection, sorting);
 		}
 	}
 
+	/** Chooses the sections that throw shadows. Returns false if they are still the same, and so are their meshes. */
 	@Unique
-	private List<ChunkRenderDispatcher.RenderChunk> pyroclast$inShadow(UniformValues values, float distance, Vec3 eye) {
-		List<ChunkRenderDispatcher.RenderChunk> result = new ArrayList<>();
-		if (viewArea == null) return result;
-		Matrix4f toMap = new Matrix4f(values.shadowProjection).mul(values.shadowModelView);
-		// Half the diagonal of a section in units of the map.
-		float margin = 13.9f / distance;
-		Vector4f p = new Vector4f();
+	private boolean pyroclast$findShadowSections(UniformValues values, float distance, Vec3 eye) {
+		// Read before the sections, so that a change in the meantime is noticed in the next frame.
+		int version = TerrainRenderer.meshVersion();
+		if (!pyroclast$shadowReach.update(viewArea.chunks, version, values.shadowProjection, values.shadowModelView, distance, eye.x, eye.y, eye.z)) return false;
+		pyroclast$shadowSections.clear();
+		pyroclast$shadowBlockEntities.clear();
 		for (ChunkRenderDispatcher.RenderChunk section : viewArea.chunks) {
-			if (section.getCompiledChunk().hasNoRenderableLayers()) continue;
+			ChunkRenderDispatcher.CompiledChunk compiled = section.getCompiledChunk();
+			boolean empty = compiled.hasNoRenderableLayers();
+			if (empty && compiled.getRenderableBlockEntities().isEmpty()) continue;
 			BlockPos origin = section.getOrigin();
-			toMap.transform(p.set((float) (origin.getX() + 8 - eye.x), (float) (origin.getY() + 8 - eye.y), (float) (origin.getZ() + 8 - eye.z), 1));
-			if (Math.abs(p.x) <= 1 + margin && Math.abs(p.y) <= 1 + margin) result.add(section);
+			if (!pyroclast$shadowReach.contains(origin.getX(), origin.getY(), origin.getZ())) continue;
+			if (!empty) pyroclast$shadowSections.add(section);
+			pyroclast$shadowBlockEntities.addAll(compiled.getRenderableBlockEntities());
 		}
-		return result;
+		return true;
 	}
 
 	@Unique
-	private void pyroclast$drawEntities(List<ChunkRenderDispatcher.RenderChunk> sections, PoseStack pose, Vec3 eye, float partialTick, float distance) {
+	private void pyroclast$drawEntities(PoseStack pose, Vec3 eye, float partialTick, float distance) {
 		MultiBufferSource.BufferSource buffers = renderBuffers.bufferSource();
 		for (Entity entity : level.entitiesForRendering()) {
 			if (entity.isSpectator() || entity.position().distanceToSqr(eye) > distance * distance) continue;
 			renderEntity(entity, eye.x, eye.y, eye.z, partialTick, pose, buffers);
 		}
-		for (ChunkRenderDispatcher.RenderChunk section : sections) {
-			for (BlockEntity entity : section.getCompiledChunk().getRenderableBlockEntities()) {
-				BlockPos pos = entity.getBlockPos();
-				pose.pushPose();
-				pose.translate(pos.getX() - eye.x, pos.getY() - eye.y, pos.getZ() - eye.z);
-				blockEntityRenderDispatcher.render(entity, partialTick, pose, buffers);
-				pose.popPose();
-			}
+		for (BlockEntity entity : pyroclast$shadowBlockEntities) {
+			BlockPos pos = entity.getBlockPos();
+			pose.pushPose();
+			pose.translate(pos.getX() - eye.x, pos.getY() - eye.y, pos.getZ() - eye.z);
+			blockEntityRenderDispatcher.render(entity, partialTick, pose, buffers);
+			pose.popPose();
 		}
 		buffers.endBatch();
 	}
@@ -217,6 +226,9 @@ abstract class LevelRendererMixin {
 	@Inject(method = "allChanged", at = @At("HEAD"))
 	private void pyroclast$updateTargets(CallbackInfo ci) {
 		if (level != null) graphicsChanged();
+		pyroclast$shadowReach.reset();
+		pyroclast$shadowSections.clear();
+		pyroclast$shadowBlockEntities.clear();
 	}
 
 	/** Most sections have no block entities, and visiting them all takes longer than drawing the terrain. */

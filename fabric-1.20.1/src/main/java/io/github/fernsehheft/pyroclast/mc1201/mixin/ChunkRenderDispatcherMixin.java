@@ -12,6 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ChunkRenderDispatcherMixin {
 	@Inject(method = "uploadAllPendingUploads", at = @At(value = "INVOKE", target = "Ljava/lang/Runnable;run()V", shift = At.Shift.AFTER))
 	private void pyroclast$meshChanged(CallbackInfo ci) {
-		TerrainRenderer.invalidate();
+		TerrainRenderer.meshChanged();
 	}
 }
