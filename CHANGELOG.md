@@ -4,6 +4,39 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.4
+
+- 1.20.1: The HUD, minimaps and overlays of mods take less processor time. Their code runs
+  after each tick and each key press instead of in every frame, and in between the same
+  draws are made again. Can be switched off with *Reuse HUD* on the page *Engine*.
+- Both versions: With ImmediatelyFast, the game no longer waits for the graphics card in
+  every frame while it draws the HUD. This helps other mods that change parts of buffers, too.
+- Both versions: Fixed a crash when the game was closed while the video settings were open.
+- Both versions: The video settings no longer read the folder of the shader packs in every
+  frame.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** without a graphics card, with Xaero's maps, Jade and other overlays: the HUD took
+1.35 to 1.85 ms of processor time per frame while standing and takes 0.6 to 0.7 ms now. While
+walking or turning, it was 1.15 to 1.45 ms and is 0.8 to 1.0 ms. How many FPS this version
+brings on a real graphics card was not measured.
+
+**Tested** in the cloud, without a graphics card. 1.20.1: five groups of mods, two of them with
+ImmediatelyFast, without errors. The HUD looks the same with and without *Reuse HUD* in 19
+views each with three sets of HUD and map mods, apart from the numbers in F3 and a few
+pixels of the minimap that always change. 1.21.11: closing the game in the video settings and
+the name of the shader pack there were tested in the game, the finished state was only built.
+Not tested: the finished files on a real graphics card, multiplayer.
+
+**Known limits:** A mod that counts frames in its HUD code shows too few FPS while *Reuse HUD*
+is on; the number in F3 is right. To solve it, close the game and add the id of the mod to
+the line `hudEveryFrame=` in `config/pyroclast.properties`, several with commas between them.
+If the line or the file is missing, add it. Everything else: see 0.5.0 and 0.3.0.
+
 ## 0.6.3
 
 - 1.20.1: Higher frame rate where blocks of mods have everything drawn as soon as they are

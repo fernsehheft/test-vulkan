@@ -92,8 +92,8 @@ current world, so blending and the inverted crosshair stay right.
   wrong things, *Reuse HUD* (page Engine, or `-Dpyroclast.reuseHud=false`) switches it off.
 - Mods that count how often their HUD code runs, for example to show the frame rate, would show
   too little. `HudParts` has a list of known ones, which run in every frame. Players can add
-  others to `hudEveryFrame` in `config/pyroclast.properties`, separated by commas: the id of the
-  mod or the start of a class name.
+  others to `hudEveryFrame` in `config/pyroclast.properties`, separated by commas, best by the
+  id of the mod. The start of a class name works too, but only for listeners of Fabric's event.
 
 The test mod measures this and compares the pictures with `-Dtestmod.hud=true`.
 
