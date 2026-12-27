@@ -23,7 +23,12 @@ graphics card with Vulkan 1.3 are required, Fabric API is not. Nothing changed f
 frame in a place without machines, 2.5 of 13.6 ms. How much of it the fix brings back was not
 measured on a graphics card yet.
 
-**Tested:** TODO
+**Tested** in the cloud: Both mods build and pass their unit tests. With *Reuse HUD* on and
+off, 342 pairs of pictures with HUD, map and ImmediatelyFast mods match at normal speed and
+below 15 FPS, except for changing F3 values and a few minimap pixels. Nothing is read back
+from upload memory while the HUD is recorded. These tests ran on a software driver, so they
+say nothing about the speed on a real graphics card. Not tested: the finished files on a
+real graphics card.
 
 **Known limits:** See 0.6.4, 0.5.0 and 0.3.0.
 
