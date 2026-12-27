@@ -78,7 +78,7 @@ public final class MemoryLog {
             part(out, "Vulkan on the graphics card", card);
             part(out, "Vulkan in main memory", system);
         }
-        part(out, "of that uploads", uploads);
+        part(out, "uploads", uploads);
         PARTS.forEach((name, bytes) -> part(out, name, bytes.getAsLong()));
         out.setLength(out.length() - 1);
         return out.toString();
