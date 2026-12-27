@@ -394,6 +394,7 @@ public final class TestDriver {
 	}
 
 	public static void frame() {
+		if (Comparison.ACTIVE) Comparison.frame(Minecraft.getInstance());
 		presentedFrames++;
 		if (!measuring) return;
 		long now = System.nanoTime();
@@ -405,6 +406,10 @@ public final class TestDriver {
 	}
 
 	public static void tick(Minecraft mc) {
+		if (Comparison.ACTIVE) {
+			Comparison.tick(mc);
+			return;
+		}
 		if (step > STEPS.size()) return;
 		if (turning) mc.player.turn(30, 0); // 4.5 degrees
 		try {

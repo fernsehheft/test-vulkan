@@ -58,6 +58,10 @@ public final class Harness {
     private static int frames;
 
     public static void tick(Minecraft mc) {
+        if (Comparison.ACTIVE) {
+            Comparison.tick(mc);
+            return;
+        }
         if (!started) {
             if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null) return;
             started = true;
@@ -315,6 +319,7 @@ public final class Harness {
     }
 
     public static void frame(Minecraft mc) {
+        if (Comparison.ACTIVE) Comparison.frame(mc);
         if (!benchmarking || mc.player == null) return;
         long now = System.nanoTime();
         if (lastFrame != 0 && frames < frameTimes.length) frameTimes[frames++] = now - lastFrame;
