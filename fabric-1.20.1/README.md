@@ -21,6 +21,9 @@ It does not work together with other renderer mods such as Sodium or Iris.
   into Vulkan GLSL.
 - `TerrainRenderer` and `IndirectBatch` replace the game's loop over chunk
   sections. All visible sections of a layer are drawn with a few indirect draws.
+- `BlockSides` in the core sorts the quads of each section by the side they face, so
+  that those that point away from the camera are left out. Video Settings, Engine
+  switches it off.
 - `SectionSet` replaces the game's test of which sections are in view, and
   `SectionMeshes` keeps what a section draws in one place.
 - `-Dpyroclast.timing=true` logs once per second where the frame time goes.
@@ -52,17 +55,39 @@ mods, on the same computer at 1920x1080 and render distance 13, one run each:
 - Other graphics cards than the RTX 3060. The scenes also run on Linux with a
   software renderer, where the Vulkan validation layer reports no errors.
 - Fullscreen on Windows. It works in the Linux test.
-- Most other mods. One pack of about 60 mods, among them Create, JEI, Xaero's
-  maps and AsyncParticles, starts and shows its menu, a world and its overlays.
-  Modern UI 3.12.0.1 and Distant Horizons 3.5.0 went through a short test each,
-  Distant Horizons only in a flat world.
+- Multiplayer, and long sessions with mods.
+- The ocean of Physics Mod.
 - Moving fluids of Create.
+
+## Tested with other mods
+
+A pack of about 60 mods, and the mods below in small groups. The test visits menus,
+settings and a flat world, presses the keys that the mods add and, for mods with
+content, looks at some of their blocks and creatures.
+
+- Look: Physics Mod, ImmediatelyFast, ModernFix, EntityCulling, More Culling,
+  LambDynamicLights, Continuity, Entity Texture and Model Features, 3D Skin Layers,
+  Not Enough Animations, Fabric Seasons, FabricSkyBoxes, Distant Horizons
+- Camera and building: First Person, Freecam, Shoulder Surfing, Replay Mod, Axiom,
+  Litematica, MiniHUD, Tweakeroo, Exposure
+- Maps, menus, HUD: Xaero's maps, JourneyMap, FancyMenu, Modern UI, Jade, AppleSkin,
+  BetterF3, Blur, Legendary Tooltips, Essential, Controlify
+- Items: JEI, REI, EMI, Trinkets, Waystones, CIT Resewn
+- Effects and sound: Visuality, Particle Rain, Effective, Simple Voice Chat, Sound
+  Physics Remastered
+- Speed: Lithium, FerriteCore, Krypton, C2ME, Debugify
+- Content: Create, Cobblemon, Supplementaries, Biomes O' Plenty, Naturalist,
+  Handcrafted, Farmer's Delight, Immersive Aircraft
+
+Mods that replace the terrain renderer or load shader packs, such as Sodium, Iris
+and Indium, cannot be used. Pyroclast loads shader packs itself.
 
 ## Not supported for other mods
 
-Geometry, tessellation and compute shaders, cube textures, drawing into 3D textures, multisampling,
-occlusion results (everything counts as visible), and the old functions without
-shaders such as `glBegin`.
+Geometry, tessellation and compute shaders, cube textures, drawing into 3D
+textures, multisampling, occlusion results (everything counts as visible), and
+the old functions without shaders such as `glBegin`. Such calls have no effect, so an
+effect of a mod may be missing, but the game goes on.
 
 ## Tests
 

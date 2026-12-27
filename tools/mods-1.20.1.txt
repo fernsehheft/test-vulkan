@@ -14,7 +14,7 @@ effects2: particular effective enhancedvisuals particle-core make_bubbles_pop
 libs: owo-lib fzzy-config geckolib midnightlib resourceful-config supermartijn642s-config-lib yacl architectury-api moonlight azurelib
 speed: lithium ferrite-core krypton c2me-fabric debugify clumps no-chat-reports packet-fixer spark memoryleakfix
 world: distanthorizons
-content: supplementaries biomes-o-plenty friends-and-foes naturalist handcrafted another-furniture
+content: cloth-config supplementaries biomes-o-plenty friends-and-foes naturalist handcrafted another-furniture
 content2: create-fabric farmers-delight-refabricated travelersbackpack immersive-aircraft
 content3: cobblemon
 physics: physicsmod

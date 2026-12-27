@@ -4,6 +4,31 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.5.3
+
+- 1.20.1: Higher frame rate. Sides of blocks that point away from the camera are
+  left out. Video Settings, Engine, Skip Hidden Sides switches it off.
+- 1.20.1: Many more mods were tested, see its README. Physics Mod shows its broken
+  blocks, falling creatures and cloth since 0.5.2.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** on 1.20.1 without other mods, 1920x1061, Ryzen 5 5600G and RTX 3060,
+average of two runs of 10 seconds with the switch off and on: turning at render
+distance 32 went from 553 to 726 FPS, turning at 16 from 1486 to 1735, flying at 16
+from 1307 to 1474. With many creatures in view nothing changed (313), and short
+drops while flying are as frequent as before.
+
+**Tested** on the same computer only, with 1.20.1: test scenes, the shader pack BSL,
+Create, Cobblemon, Farmer's Delight and Immersive Aircraft. The other mods in the
+README ran with versions 0.4.0 to 0.5.2. 1.21.11 was only built for this version.
+Not tested: other graphics cards, multiplayer, and long play sessions.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.5.2
 
 - 1.21.11: Xaero's Minimap shows the map again instead of wrong pictures. Other

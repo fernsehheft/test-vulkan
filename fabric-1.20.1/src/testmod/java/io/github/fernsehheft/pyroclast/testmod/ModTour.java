@@ -6,10 +6,16 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.CameraType;
@@ -24,6 +30,16 @@ import net.minecraft.client.gui.screens.VideoSettingsScreen;
 import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,6 +78,7 @@ final class ModTour {
 			if (!id.equals("minecraft") && hasSettings(id)) visit("settings-" + id, () -> (Screen) modMenu("getConfigScreen", id, null));
 		}
 		for (KeyMapping key : addedKeys(mc)) press(key);
+		added();
 		TestDriver.commands("execute in minecraft:the_nether run tp @s 0 90 0 0 20");
 		pause(150);
 		TestDriver.shot("nether");
@@ -75,6 +92,86 @@ final class ModTour {
 		pause(20);
 		TestDriver.shot("reloaded");
 		run("finished", () -> {});
+	}
+
+	/** Puts blocks and creatures of the mods next to each other on a platform and looks at them. */
+	private static void added() {
+		List<Block> blocks = ofMods(BuiltInRegistries.BLOCK);
+		List<EntityType<?>> creatures = ofMods(BuiltInRegistries.ENTITY_TYPE);
+		if (blocks.isEmpty() && creatures.isEmpty()) return;
+		// One of each kind first, starting with those that may have renderers of their own.
+		Collections.shuffle(blocks, new Random(1));
+		Set<Class<?>> kinds = new HashSet<>();
+		Map<Block, Integer> order = new IdentityHashMap<>();
+		for (Block block : blocks) order.put(block, (block instanceof EntityBlock ? 0 : 1) + (kinds.add(block.getClass()) ? 0 : 2));
+		blocks.sort(Comparator.comparing(order::get));
+		Collections.shuffle(creatures, new Random(1));
+		LOGGER.info("Tour: {} blocks and {} kinds of creatures of mods", blocks.size(), creatures.size());
+		TestDriver.commands("gamemode spectator @s", "fill -16 200 -4 16 200 28 smooth_stone", "tp @s 0 208 -8 0 35");
+		pause(40);
+		onServer(level -> {
+			for (int i = 0; i < Math.min(blocks.size(), 15 * 12); i++) {
+				BlockPos pos = new BlockPos(14 - i % 15 * 2, 201, i / 15 * 2);
+				Block block = blocks.get(i);
+				attempt(block, () -> {
+					level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_CLIENTS);
+					BlockEntity entity = level.getBlockEntity(pos);
+					if (entity == null) return;
+					// Some need more than being placed, and would stop the server as soon as it saves or sends them.
+					try {
+						entity.saveWithFullMetadata();
+						entity.getUpdatePacket();
+					} catch (RuntimeException e) {
+						level.removeBlock(pos, false);
+						throw e;
+					}
+				});
+			}
+		});
+		pause(60);
+		TestDriver.shot("mod-blocks");
+		TestDriver.commands("tp @s 0 203 -4 0 20");
+		pause(20);
+		TestDriver.shot("mod-blocks-near");
+		TestDriver.commands("fill -16 201 -4 16 205 28 air");
+		onServer(level -> {
+			int[] placed = {0};
+			for (EntityType<?> type : creatures) {
+				attempt(type, () -> {
+					if (placed[0] < 7 * 5 && type.create(level) instanceof LivingEntity creature) {
+						creature.moveTo(12 - placed[0] % 7 * 4 + 0.5, 201, placed[0]++ / 7 * 4 + 0.5, 180, 0);
+						if (creature instanceof Mob mob) mob.setNoAi(true);
+						level.addFreshEntity(creature);
+					}
+				});
+			}
+		});
+		if (FabricLoader.getInstance().isModLoaded("cobblemon")) {
+			String[] names = {"pikachu", "charizard", "snorlax", "eevee", "gyarados"};
+			for (int i = 0; i < names.length; i++) TestDriver.commands("pokespawnat " + (8 - 4 * i) + " 201 4 " + names[i]);
+		}
+		pause(60);
+		TestDriver.shot("mod-creatures");
+		TestDriver.commands("gamemode creative @s");
+	}
+
+	private static <T> List<T> ofMods(Registry<T> registry) {
+		return registry.stream().filter(entry -> !registry.getKey(entry).getNamespace().equals("minecraft")).collect(Collectors.toCollection(ArrayList::new));
+	}
+
+	private static void onServer(Consumer<ServerLevel> action) {
+		TestDriver.step((mc, ticks) -> {
+			mc.getSingleplayerServer().execute(() -> action.accept(mc.getSingleplayerServer().overworld()));
+			return true;
+		});
+	}
+
+	private static void attempt(Object what, Runnable action) {
+		try {
+			action.run();
+		} catch (RuntimeException | LinkageError e) {
+			LOGGER.warn("Tour: could not place {}: {}", what, e.toString());
+		}
 	}
 
 	private static void run(String name, Runnable action) {
