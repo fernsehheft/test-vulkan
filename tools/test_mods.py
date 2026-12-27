@@ -84,7 +84,8 @@ def resolve(slugs):
 
 
 def play(run, jars, java_options):
-    release.prepare(run, jars, ["-Xmx4G", *TOUR, *java_options])
+    # Without a screen, Fabric Loader ends with an error about mods instead of waiting in a window.
+    release.prepare(run, jars, ["-Xmx4G", "-Djava.awt.headless=true", *TOUR, *java_options])
     options = (run / "options.txt").read_text()
     (run / "options.txt").write_text(re.sub(r"(?m)^renderDistance:.*", "renderDistance:5", options))
     game = [os.environ.get("GAME_JAVA") or "java", "@java.args"]

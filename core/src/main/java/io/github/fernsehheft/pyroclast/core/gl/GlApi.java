@@ -133,7 +133,7 @@ public final class GlApi {
 			case 0x8F37 /* GL_COPY_WRITE_BUFFER_BINDING */ -> v[0] = name(VkGl.copyWriteBuffer);
 			case GL_RENDERBUFFER_BINDING -> v[0] = VkGl.renderbuffer == null ? 0 : VkGl.renderbuffer.name;
 			case GL_TEXTURE_BINDING_1D -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_1D, 0);
-			case GL_TEXTURE_BINDING_3D -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_3D, 0);
+			case GL_TEXTURE_BINDING_3D -> v[0] = VkGl.boundTexture(GL_TEXTURE_3D) == null ? 0 : VkGl.boundTexture(GL_TEXTURE_3D).name;
 			case GL_TEXTURE_BINDING_CUBE_MAP -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_CUBE_MAP, 0);
 			case GL_TEXTURE_BINDING_2D_ARRAY -> v[0] = VkGl.boundTexture(GL_TEXTURE_2D_ARRAY) == null ? 0 : VkGl.boundTexture(GL_TEXTURE_2D_ARRAY).name;
 			case GL_TEXTURE_BINDING_BUFFER -> v[0] = VkGl.bufferUnits[VkGl.activeUnit] == null ? 0 : VkGl.bufferUnits[VkGl.activeUnit].name;
@@ -503,7 +503,7 @@ public final class GlApi {
 	}
 
 	public static void glBindTexture(int target, int name) {
-		if (target == GL_TEXTURE_2D || target == GL_TEXTURE_BUFFER || target == GL_TEXTURE_2D_ARRAY) VkGl.glBindTexture(target, name);
+		if (target == GL_TEXTURE_2D || target == GL_TEXTURE_BUFFER || target == GL_TEXTURE_2D_ARRAY || target == GL_TEXTURE_3D) VkGl.glBindTexture(target, name);
 		else OTHER_TEXTURES.put(target, name);
 	}
 
@@ -567,24 +567,26 @@ public final class GlApi {
 	}
 
 	public static void glTexImage3D(int target, int level, int internalFormat, int width, int height, int depth, int border, int format, int type, long pixels) {
-		GlTexture texture = array(target);
+		GlTexture texture = layered(target, depth);
 		if (texture == null || width <= 0 || height <= 0 || depth <= 0) return;
 		texture.allocateArray(level, internalFormat, width, height, depth);
-		if (pixels != NULL || VkGl.unpackBuffer != null) VkGl.texSubImageArray(level, 0, 0, 0, width, height, depth, format, type, pixels);
+		if (pixels != NULL || VkGl.unpackBuffer != null) VkGl.texSubImageLayers(texture, level, 0, 0, 0, width, height, depth, format, type, pixels);
 	}
 
 	public static void glTexSubImage3D(int target, int level, int x, int y, int z, int width, int height, int depth, int format, int type, long pixels) {
-		if (array(target) != null) VkGl.texSubImageArray(level, x, y, z, width, height, depth, format, type, pixels);
+		GlTexture texture = texture(target);
+		if (texture != null) VkGl.texSubImageLayers(texture, level, x, y, z, width, height, depth, format, type, pixels);
 	}
 
 	public static void glTexStorage3D(int target, int levels, int internalFormat, int width, int height, int depth) {
-		GlTexture texture = array(target);
+		GlTexture texture = layered(target, depth);
 		if (texture != null && width > 0 && height > 0 && depth > 0 && levels > 0) texture.allocateLevels(internalFormat, width, height, depth, levels);
 	}
 
-	private static GlTexture array(int target) {
-		if (target == GL_TEXTURE_2D_ARRAY) return texture(target);
-		if (!warnedAbout3D) LOGGER.warn("A mod uses a 3D texture, which Pyroclast does not support. It stays empty.");
+	private static GlTexture layered(int target, int depth) {
+		// The proxy targets have no texture.
+		if (target != GL_TEXTURE_3D || depth > 1) return texture(target);
+		if (!warnedAbout3D) LOGGER.warn("A mod uses a 3D texture with a depth of 1, which Pyroclast does not support. It stays empty.");
 		warnedAbout3D = true;
 		return null;
 	}
@@ -1251,6 +1253,102 @@ public final class GlApi {
 	public static void glVertexAttribDivisor(int index, int divisor) {
 		VkGl.vertexArray.source(index, index);
 		VkGl.vertexArray.divisor(index, divisor);
+	}
+
+	public static void glVertexAttrib1f(int index, float x) {
+		VkGl.attribute(index, x, 0, 0, 1);
+	}
+
+	public static void glVertexAttrib1fv(int index, long values) {
+		VkGl.attribute(index, memGetFloat(values), 0f, 0f, 1f);
+	}
+
+	public static void glVertexAttribI1i(int index, int x) {
+		VkGl.attribute(index, x, 0, 0, 1);
+	}
+
+	public static void glVertexAttribI1iv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), 0f, 0f, 1f);
+	}
+
+	public static void glVertexAttribI1ui(int index, int x) {
+		VkGl.attribute(index, x, 0, 0, 1);
+	}
+
+	public static void glVertexAttribI1uiv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), 0f, 0f, 1f);
+	}
+
+	public static void glVertexAttrib2f(int index, float x, float y) {
+		VkGl.attribute(index, x, y, 0, 1);
+	}
+
+	public static void glVertexAttrib2fv(int index, long values) {
+		VkGl.attribute(index, memGetFloat(values), memGetFloat(values + 4), 0, 1);
+	}
+
+	public static void glVertexAttribI2i(int index, int x, int y) {
+		VkGl.attribute(index, x, y, 0, 1);
+	}
+
+	public static void glVertexAttribI2iv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), memGetInt(values + 4), 0, 1);
+	}
+
+	public static void glVertexAttribI2ui(int index, int x, int y) {
+		VkGl.attribute(index, x, y, 0, 1);
+	}
+
+	public static void glVertexAttribI2uiv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), memGetInt(values + 4), 0, 1);
+	}
+
+	public static void glVertexAttrib3f(int index, float x, float y, float z) {
+		VkGl.attribute(index, x, y, z, 1);
+	}
+
+	public static void glVertexAttrib3fv(int index, long values) {
+		VkGl.attribute(index, memGetFloat(values), memGetFloat(values + 4), memGetFloat(values + 8), 1);
+	}
+
+	public static void glVertexAttribI3i(int index, int x, int y, int z) {
+		VkGl.attribute(index, x, y, z, 1);
+	}
+
+	public static void glVertexAttribI3iv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), memGetInt(values + 4), memGetInt(values + 8), 1);
+	}
+
+	public static void glVertexAttribI3ui(int index, int x, int y, int z) {
+		VkGl.attribute(index, x, y, z, 1);
+	}
+
+	public static void glVertexAttribI3uiv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), memGetInt(values + 4), memGetInt(values + 8), 1);
+	}
+
+	public static void glVertexAttrib4f(int index, float x, float y, float z, float w) {
+		VkGl.attribute(index, x, y, z, w);
+	}
+
+	public static void glVertexAttrib4fv(int index, long values) {
+		VkGl.attribute(index, memGetFloat(values), memGetFloat(values + 4), memGetFloat(values + 8), memGetFloat(values + 12));
+	}
+
+	public static void glVertexAttribI4i(int index, int x, int y, int z, int w) {
+		VkGl.attribute(index, x, y, z, w);
+	}
+
+	public static void glVertexAttribI4iv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), memGetInt(values + 4), memGetInt(values + 8), memGetInt(values + 12));
+	}
+
+	public static void glVertexAttribI4ui(int index, int x, int y, int z, int w) {
+		VkGl.attribute(index, x, y, z, w);
+	}
+
+	public static void glVertexAttribI4uiv(int index, long values) {
+		VkGl.attribute(index, memGetInt(values), memGetInt(values + 4), memGetInt(values + 8), memGetInt(values + 12));
 	}
 
 	// ---- Buffers and vertex arrays by name ----

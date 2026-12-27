@@ -67,11 +67,13 @@ final class Draws {
 
 	private static final LongBuffer[] texelInfos = new LongBuffer[MAX_SAMPLERS];
 
-	private static VulkanBuffer defaults;
+	/** {@link VkGl#attributeChanges} of the values that are bound now, or -1. */
+	private static int defaults;
 	private static GlTexture missingTexture;
 	/** The shader pack that the current draw belongs to, or null. */
 	private static GlPackSession pack;
 	private static GlTexture missingArray;
+	private static GlTexture missingVolume;
 
 	static {
 		for (int i = 0; i < MAX_SAMPLERS; i++) imageInfos[i] = VkDescriptorImageInfo.calloc(1);
@@ -95,13 +97,6 @@ final class Draws {
 		frontFace = discard = stencilTest = cullMode = topology = depthTest = depthWrite = compareOp = depthBias = -1;
 		biasFactor = biasUnits = Float.NaN;
 		viewport[2] = scissor[2] = -1;
-		if (defaults == null) {
-			defaults = new VulkanBuffer(Gpu.context(), 32, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VulkanBuffer.Memory.UPLOAD);
-			memPutFloat(defaults.mapped + 12, 1);
-			memPutInt(defaults.mapped + 28, 1);
-			memSet(defaults.mapped, 0, 12);
-			memSet(defaults.mapped + 16, 0, 12);
-		}
 		if (missingTexture == null) {
 			missingTexture = new GlTexture(0);
 			missingTexture.allocate(0, org.lwjgl.opengl.GL11.GL_RGBA8, 1, 1);
@@ -110,6 +105,14 @@ final class Draws {
 			try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
 				missingTexture.upload(0, 0, 0, 1, 1, new PixelFormats.Pixels(org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE),
 					memAddress(stack.ints(black)), 4);
+				missingVolume = new GlTexture(0);
+				missingVolume.volume = true;
+				missingVolume.allocateLevels(org.lwjgl.opengl.GL11.GL_RGBA8, 1, 1, 2, 1);
+				missingVolume.parameter(org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
+				for (int i = 0; i < 2; i++) {
+					missingVolume.upload(0, 0, 0, i, 1, 1, new PixelFormats.Pixels(org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE),
+						memAddress(stack.ints(black)), 4);
+				}
 				missingArray = new GlTexture(0);
 				missingArray.allocateLevels(org.lwjgl.opengl.GL11.GL_RGBA8, 1, 1, 1, 1);
 				missingArray.parameter(org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
@@ -117,9 +120,24 @@ final class Draws {
 					memAddress(stack.ints(black)), 4);
 			}
 		}
-		oneHandle.put(0, defaults.handle);
-		oneOffset.put(0, 0);
-		vkCmdBindVertexBuffers(Gpu.mainCmd(), Pipelines.DEFAULTS_BINDING, oneHandle, oneOffset);
+		defaults = -1;
+	}
+
+	/** Binds the values of the attributes that no array is enabled for. */
+	private static void bindDefaults(VkCommandBuffer cmd) {
+		if (defaults == VkGl.attributeChanges) return;
+		defaults = VkGl.attributeChanges;
+		long target = Gpu.stream(32L * VertexArray.MAX_ATTRIBUTES, 16);
+		float[] floats = VkGl.State.attributeFloats();
+		int[] ints = VkGl.State.attributeInts();
+		for (int i = 0; i < floats.length; i++) {
+			long at = target + 32L * (i / 4) + 4L * (i % 4);
+			memPutFloat(at, floats[i]);
+			memPutInt(at + 16, ints[i]);
+		}
+		oneHandle.put(0, Gpu.streamBuffer());
+		oneOffset.put(0, Gpu.streamOffset());
+		vkCmdBindVertexBuffers(cmd, Pipelines.DEFAULTS_BINDING, oneHandle, oneOffset);
 	}
 
 	/**
@@ -155,6 +173,7 @@ final class Draws {
 		int newTopology = Pipelines.topology(mode);
 		bindPipeline(cmd, program, layout, Pipelines.topologyClass(newTopology), framebuffer.colorFormats(), framebuffer.outputs,
 			framebuffer.depth == null ? VK_FORMAT_UNDEFINED : framebuffer.depth.format);
+		bindDefaults(cmd);
 		if (topology != newTopology) vkCmdSetPrimitiveTopology(cmd, topology = newTopology);
 		setDynamicState(cmd, framebuffer.depth != null && framebuffer.depth.hasStencil(), false);
 		if (!setViewport(cmd, framebuffer)) return false;
@@ -188,6 +207,7 @@ final class Draws {
 		RenderPasses.beginEmpty(cmd);
 		int newTopology = Pipelines.topology(mode);
 		bindPipeline(cmd, program, layout, Pipelines.topologyClass(newTopology), 0, 0, VK_FORMAT_UNDEFINED);
+		bindDefaults(cmd);
 		if (topology != newTopology) vkCmdSetPrimitiveTopology(cmd, topology = newTopology);
 		setDynamicState(cmd, false, true);
 		if (viewport[2] <= 0 || scissor[2] <= 0) {
@@ -222,11 +242,12 @@ final class Draws {
 
 	private static GlTexture texture(GlProgram program, GlFramebuffer framebuffer, int sampler) {
 		boolean array = program.samplers.get(sampler).isArray();
+		boolean volume = program.samplers.get(sampler).isVolume();
 		int unit = program.samplerUnits[sampler];
-		GlTexture texture = array ? VkGl.State.textureArray(unit) : VkGl.State.texture(unit);
+		GlTexture texture = array ? VkGl.State.textureArray(unit) : volume ? VkGl.State.textureVolume(unit) : VkGl.State.texture(unit);
 		// Sampling the image being rendered to is undefined in OpenGL and forbidden in Vulkan.
 		if (texture == null || texture.image == null || framebuffer != null && framebuffer.uses(texture)
-			|| array != texture.layers > 0) return array ? missingArray : missingTexture;
+			|| volume != texture.volume || array != (texture.layers > 0 && !volume)) return array ? missingArray : volume ? missingVolume : missingTexture;
 		return texture;
 	}
 
@@ -348,7 +369,7 @@ final class Draws {
 				continue;
 			}
 			GlTexture texture = texture(program, framebuffer, i);
-			long sampler = texture.sampler(texture == missingTexture || texture == missingArray ? null : VkGl.State.sampler(program.samplerUnits[i]));
+			long sampler = texture.sampler(texture == missingTexture || texture == missingArray || texture == missingVolume ? null : VkGl.State.sampler(program.samplerUnits[i]));
 			if (!all && views[i] == texture.view && samplers[i] == sampler) continue;
 			views[i] = texture.view;
 			samplers[i] = sampler;

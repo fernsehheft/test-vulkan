@@ -19,7 +19,7 @@ import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 
 /**
- * A 2D texture, array of 2D textures or renderbuffer object. The Vulkan image is created on glTexImage2D, and its
+ * A 2D or 3D texture, array of 2D textures or renderbuffer object. The Vulkan image is created on glTexImage2D, and its
  * layout is tracked in command stream order.
  */
 public final class GlTexture {
@@ -29,8 +29,10 @@ public final class GlTexture {
 	int width;
 	int height;
 	int levels;
-	/** 0 for a plain texture. */
+	/** 0 for a plain texture. The depth of the first level for a 3D texture. */
 	int layers;
+	/** Whether this is a 3D texture. */
+	boolean volume;
 	int format = VK_FORMAT_UNDEFINED;
 	private PixelFormats.Storage storage;
 	/** The format the caller asked for. */
@@ -119,7 +121,7 @@ public final class GlTexture {
 	void allocate(int level, int internalFormat, int width, int height) {
 		if (adopted) return;
 		if (level > 0) {
-			if (level >= levels && image != null) resizeChain(fullChain(this.width, this.height));
+			if (level >= levels && image != null) resizeChain(fullChain());
 			return;
 		}
 		allocateLevels(internalFormat, width, height, maxLevel >= 1000 ? 1 : Math.min(maxLevel + 1, fullChain(width, height)));
@@ -174,17 +176,17 @@ public final class GlTexture {
 	private void blit(VkCommandBuffer cmd, MemoryStack stack, VulkanImage from, int fromLayout, int fromLevel, VulkanImage to, int toLayout, int toLevel,
 					  int fromWidth, int fromHeight, int toWidth, int toHeight, int filter) {
 		VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
-		region.srcSubresource().set(aspect(), fromLevel, 0, Math.max(1, layers));
-		region.srcOffsets(1).set(fromWidth, fromHeight, 1);
-		region.dstSubresource().set(aspect(), toLevel, 0, Math.max(1, layers));
-		region.dstOffsets(1).set(toWidth, toHeight, 1);
+		region.srcSubresource().set(aspect(), fromLevel, 0, imageLayers());
+		region.srcOffsets(1).set(fromWidth, fromHeight, depth(fromLevel));
+		region.dstSubresource().set(aspect(), toLevel, 0, imageLayers());
+		region.dstOffsets(1).set(toWidth, toHeight, depth(toLevel));
 		vkCmdBlitImage(cmd, from.handle, fromLayout, to.handle, toLayout, region, filter);
 	}
 
 	/** glGenerateMipmap: fills all levels from the first one. */
 	void generateMipmaps() {
 		if (image == null || isDepth()) return;
-		if (!adopted) resizeChain(Math.min(maxLevel == 0 || maxLevel >= 1000 ? 1000 : maxLevel + 1, fullChain(width, height)));
+		if (!adopted) resizeChain(Math.min(maxLevel == 0 || maxLevel >= 1000 ? 1000 : maxLevel + 1, fullChain()));
 		if (levels == 1) return;
 		if (pendingClear != null) pendingClear.flushClear();
 		RenderPasses.end();
@@ -226,6 +228,19 @@ public final class GlTexture {
 		view = createSampledView();
 	}
 
+	private int fullChain() {
+		return fullChain(volume ? Math.max(width, layers) : width, height);
+	}
+
+	private int depth(int level) {
+		return volume ? Math.max(1, layers >> level) : 1;
+	}
+
+	/** Layers of the Vulkan image. The slices of a 3D texture are not layers. */
+	private int imageLayers() {
+		return volume ? 1 : Math.max(1, layers);
+	}
+
 	private static int fullChain(int width, int height) {
 		return 32 - Integer.numberOfLeadingZeros(Math.max(width, height));
 	}
@@ -237,8 +252,8 @@ public final class GlTexture {
 		this.levels = levels;
 		int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		if (isDepth()) usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-		else if (canRenderTo(format)) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-		image = new VulkanImage(Gpu.context(), format, width, height, Math.max(1, layers), levels, usage, false);
+		else if (canRenderTo(format) && !volume) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+		image = new VulkanImage(Gpu.context(), format, width, height, depth(0), imageLayers(), levels, usage, false);
 		view = createSampledView();
 		attachmentViews = new long[levels * Math.max(1, layers)];
 
@@ -246,7 +261,7 @@ public final class GlTexture {
 		VkCommandBuffer cmd = Gpu.uploadCmd();
 		prepareWrite(cmd);
 		try (MemoryStack stack = stackPush()) {
-			VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack).set(image.aspect, 0, levels, 0, Math.max(1, layers));
+			VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack).set(image.aspect, 0, levels, 0, imageLayers());
 			if (isDepth()) {
 				vkCmdClearDepthStencilImage(cmd, image.handle, image.layout(), VkClearDepthStencilValue.calloc(stack).depth(1), range);
 			} else {
@@ -274,14 +289,14 @@ public final class GlTexture {
 			};
 			mapping[i] = source == 4 ? VK_COMPONENT_SWIZZLE_ZERO : source == 5 ? VK_COMPONENT_SWIZZLE_ONE : VK_COMPONENT_SWIZZLE_R + source;
 		}
-		return createView(0, levels, 0, layers, aspect(), mapping);
+		return createView(0, levels, 0, volume ? 0 : layers, aspect(), mapping);
 	}
 
 	/** @param layerCount 0 for a view of a single layer that is no array */
 	private long createView(int level, int count, int layer, int layerCount, int aspect, int[] mapping) {
 		try (MemoryStack stack = stackPush()) {
 			VkImageViewCreateInfo info = VkImageViewCreateInfo.calloc(stack).sType$Default()
-				.image(image.handle).viewType(layerCount > 0 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D).format(format);
+				.image(image.handle).viewType(volume ? VK_IMAGE_VIEW_TYPE_3D : layerCount > 0 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D).format(format);
 			if (mapping != null) info.components().set(mapping[0], mapping[1], mapping[2], mapping[3]);
 			info.subresourceRange().set(aspect, level, count, layer, Math.max(1, layerCount));
 			LongBuffer p = stack.mallocLong(1);
@@ -414,7 +429,7 @@ public final class GlTexture {
 	void upload(int level, int x, int y, int layer, int w, int h, PixelFormats.Pixels from, long pixels, int sourceRow) {
 		if (w <= 0 || h <= 0 || image == null) return;
 		if (level > 0 && level >= levels) allocate(level, internalFormat, 0, 0);
-		if (layer < 0 || layer >= Math.max(1, layers)) return;
+		if (layer < 0 || layer >= (volume ? depth(level) : Math.max(1, layers))) return;
 		if (level >= levels || x < 0 || y < 0 || x + w > Math.max(1, width >> level) || y + h > Math.max(1, height >> level)) return;
 		if (pendingClear != null) pendingClear.flushClear();
 		int stored = PixelFormats.texelSize(format);
@@ -438,8 +453,8 @@ public final class GlTexture {
 		addWritten(subresource(level, layer), x, y, w, h);
 		try (MemoryStack stack = stackPush()) {
 			VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(Gpu.streamOffset());
-			copy.imageSubresource().set(aspect(), level, layer, 1);
-			copy.imageOffset().set(x, y, 0);
+			copy.imageSubresource().set(aspect(), level, volume ? 0 : layer, 1);
+			copy.imageOffset().set(x, y, volume ? layer : 0);
 			copy.imageExtent().set(w, h, 1);
 			vkCmdCopyBufferToImage(cmd, Gpu.streamBuffer(), image.handle, image.layout(), copy);
 		}

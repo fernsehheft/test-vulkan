@@ -60,7 +60,7 @@ mods, on the same computer at 1920x1080 and render distance 13, one run each:
 
 ## Not supported for other mods
 
-Geometry, tessellation and compute shaders, 3D and cube textures, multisampling,
+Geometry, tessellation and compute shaders, cube textures, drawing into 3D textures, multisampling,
 occlusion results (everything counts as visible), and the old functions without
 shaders such as `glBegin`.
 

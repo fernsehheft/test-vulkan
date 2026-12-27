@@ -16,12 +16,12 @@ import org.lwjgl.vulkan.VkSamplerCreateInfo;
 final class Samplers {
 	private static final Map<Key, Long> CACHE = new HashMap<>();
 
-	private record Key(int min, int mag, int wrapS, int wrapT, int minLod, int maxLod, float bias) {}
+	private record Key(int min, int mag, int wrapS, int wrapT, int wrapR, int minLod, int maxLod, float bias) {}
 
 	private Samplers() {}
 
-	static long get(int min, int mag, int wrapS, int wrapT, int minLod, int maxLod, float bias) {
-		return CACHE.computeIfAbsent(new Key(min, mag, wrapS, wrapT, minLod, maxLod, bias), Samplers::create);
+	static long get(int min, int mag, int wrapS, int wrapT, int wrapR, int minLod, int maxLod, float bias) {
+		return CACHE.computeIfAbsent(new Key(min, mag, wrapS, wrapT, wrapR, minLod, maxLod, bias), Samplers::create);
 	}
 
 	private static long create(Key k) {
@@ -33,7 +33,7 @@ final class Samplers {
 				.magFilter(k.mag == GL_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
 				.minFilter(minLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST)
 				.mipmapMode(mipLinear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
-				.addressModeU(wrap(k.wrapS)).addressModeV(wrap(k.wrapT)).addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+				.addressModeU(wrap(k.wrapS)).addressModeV(wrap(k.wrapT)).addressModeW(wrap(k.wrapR))
 				.mipLodBias(k.bias).maxAnisotropy(1)
 				// 0.25 keeps the choice between the two filters while staying on level 0,
 				// as the Vulkan specification suggests for OpenGL's mipmap-less filters.

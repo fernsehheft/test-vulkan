@@ -48,6 +48,7 @@ public final class VkGl {
 	static final GlTexture[] bufferUnits = new GlTexture[TEXTURE_UNITS];
 	/** So do arrays of textures. */
 	static final GlTexture[] arrayUnits = new GlTexture[TEXTURE_UNITS];
+	static final GlTexture[] volumeUnits = new GlTexture[TEXTURE_UNITS];
 	static int activeUnit;
 	static GlBuffer arrayBuffer;
 	static final VertexArray DEFAULT_VERTEX_ARRAY = new VertexArray();
@@ -436,6 +437,7 @@ public final class VkGl {
 			if (units[i] == texture) units[i] = null;
 			if (bufferUnits[i] == texture) bufferUnits[i] = null;
 			if (arrayUnits[i] == texture) arrayUnits[i] = null;
+			if (volumeUnits[i] == texture) volumeUnits[i] = null;
 		}
 		if (presentSource == texture) presentSource = null;
 		texture.setTexels(null);
@@ -454,11 +456,21 @@ public final class VkGl {
 		if (target == GL_TEXTURE_2D) units[activeUnit] = TEXTURES.get(name);
 		else if (target == GL_TEXTURE_BUFFER) bufferUnits[activeUnit] = TEXTURES.get(name);
 		else if (target == GL_TEXTURE_2D_ARRAY) arrayUnits[activeUnit] = TEXTURES.get(name);
+		else if (target == GL_TEXTURE_3D) {
+			GlTexture texture = volumeUnits[activeUnit] = TEXTURES.get(name);
+			// A texture is of the kind it is first bound as.
+			if (texture != null && texture.image == null) texture.volume = true;
+		}
 	}
 
 	/** The texture that calls for this target mean, or null. */
 	static GlTexture boundTexture(int target) {
-		return target == GL_TEXTURE_2D ? units[activeUnit] : target == GL_TEXTURE_2D_ARRAY ? arrayUnits[activeUnit] : null;
+		return switch (target) {
+			case GL_TEXTURE_2D -> units[activeUnit];
+			case GL_TEXTURE_2D_ARRAY -> arrayUnits[activeUnit];
+			case GL_TEXTURE_3D -> volumeUnits[activeUnit];
+			default -> null;
+		};
 	}
 
 	static void texBuffer(int target, int internalFormat, int name, long offset, long length) {
@@ -485,7 +497,7 @@ public final class VkGl {
 			case GL_TEXTURE_WIDTH -> Math.max(1, texture.width >> level);
 			case GL_TEXTURE_HEIGHT -> Math.max(1, texture.height >> level);
 			case GL_TEXTURE_INTERNAL_FORMAT -> texture.internalFormat;
-			case GL_TEXTURE_DEPTH -> Math.max(1, texture.layers);
+			case GL_TEXTURE_DEPTH -> Math.max(1, texture.volume ? texture.layers >> level : texture.layers);
 			case GL_TEXTURE_RED_SIZE, GL_TEXTURE_GREEN_SIZE, GL_TEXTURE_BLUE_SIZE, GL_TEXTURE_ALPHA_SIZE ->
 				!texture.isDepth() && parameter - GL_TEXTURE_RED_SIZE < texture.components() ? 8 : 0;
 			case GL_TEXTURE_DEPTH_SIZE -> texture.isDepth() ? 32 : 0;
@@ -530,8 +542,7 @@ public final class VkGl {
 		if (pixels != NULL) texture.upload(level, x, y, width, height, from, pixels + start, row);
 	}
 
-	static void texSubImageArray(int level, int x, int y, int layer, int width, int height, int count, int format, int type, long pixels) {
-		GlTexture texture = arrayUnits[activeUnit];
+	static void texSubImageLayers(GlTexture texture, int level, int x, int y, int layer, int width, int height, int count, int format, int type, long pixels) {
 		if (texture == null || width <= 0 || height <= 0 || count <= 0) return;
 		PixelFormats.Pixels from = new PixelFormats.Pixels(format, type);
 		int row = GlslTranslator.align((unpackRowLength > 0 ? unpackRowLength : width) * from.size, unpackAlignment);
@@ -637,6 +648,7 @@ public final class VkGl {
 	}
 
 	private static void attach(GlFramebuffer fb, int attachment, GlTexture texture, int level, int layer) {
+		if (texture != null && texture.volume) texture = null; // Drawing to 3D textures is not supported.
 		if (attachment >= GL_COLOR_ATTACHMENT0 && attachment < GL_COLOR_ATTACHMENT0 + GlFramebuffer.MAX_COLORS) {
 			fb.attach(attachment - GL_COLOR_ATTACHMENT0, texture, level, layer);
 		} else if (attachment == GL_DEPTH_ATTACHMENT || attachment == GL_DEPTH_STENCIL_ATTACHMENT) {
@@ -1067,6 +1079,42 @@ public final class VkGl {
 		});
 	}
 
+	/** Changes with every new value of {@link #attributeFloats} and {@link #attributeInts}. */
+	static int attributeChanges;
+	private static final float[] attributeFloats = new float[4 * VertexArray.MAX_ATTRIBUTES];
+	private static final int[] attributeInts = new int[4 * VertexArray.MAX_ATTRIBUTES];
+
+	static {
+		for (int i = 0; i < VertexArray.MAX_ATTRIBUTES; i++) {
+			attributeFloats[4 * i + 3] = 1;
+			attributeInts[4 * i + 3] = 1;
+		}
+	}
+
+	/** glVertexAttrib: the value of an attribute while no array is enabled for it. */
+	static void attribute(int index, float x, float y, float z, float w) {
+		if (index < 0 || index >= VertexArray.MAX_ATTRIBUTES) return;
+		int at = 4 * index;
+		if (attributeFloats[at] == x && attributeFloats[at + 1] == y && attributeFloats[at + 2] == z && attributeFloats[at + 3] == w) return;
+		attributeFloats[at] = x;
+		attributeFloats[at + 1] = y;
+		attributeFloats[at + 2] = z;
+		attributeFloats[at + 3] = w;
+		attributeChanges++;
+	}
+
+	/** glVertexAttribI, for shaders that declare the attribute as an integer. */
+	static void attribute(int index, int x, int y, int z, int w) {
+		if (index < 0 || index >= VertexArray.MAX_ATTRIBUTES) return;
+		int at = 4 * index;
+		if (attributeInts[at] == x && attributeInts[at + 1] == y && attributeInts[at + 2] == z && attributeInts[at + 3] == w) return;
+		attributeInts[at] = x;
+		attributeInts[at + 1] = y;
+		attributeInts[at + 2] = z;
+		attributeInts[at + 3] = w;
+		attributeChanges++;
+	}
+
 	private static void draw(int mode, int count, int instances, Runnable command) {
 		VertexLayout layout = vertexArray.layout();
 		if (Feedback.active()) Feedback.draw(vertexArray, mode, count, instances, command);
@@ -1093,6 +1141,19 @@ public final class VkGl {
 
 		static GlTexture textureArray(int unit) {
 			return unit >= 0 && unit < TEXTURE_UNITS ? arrayUnits[unit] : null;
+		}
+
+		static GlTexture textureVolume(int unit) {
+			return unit >= 0 && unit < TEXTURE_UNITS ? volumeUnits[unit] : null;
+		}
+
+		/** Values of the attributes that no array is enabled for, see {@link VkGl#attribute}. */
+		static float[] attributeFloats() {
+			return attributeFloats;
+		}
+
+		static int[] attributeInts() {
+			return attributeInts;
 		}
 
 		static SamplerState sampler(int unit) {

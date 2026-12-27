@@ -211,6 +211,9 @@ final class GlProgram {
 			if (samplers.get(index - uniforms.length).isArray()) {
 				return type.startsWith("i") ? GL_INT_SAMPLER_2D_ARRAY : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_2D_ARRAY : GL_SAMPLER_2D_ARRAY;
 			}
+			if (samplers.get(index - uniforms.length).isVolume()) {
+				return type.startsWith("i") ? GL_INT_SAMPLER_3D : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_3D : GL_SAMPLER_3D;
+			}
 			return type.startsWith("i") ? GL_INT_SAMPLER_2D : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_2D : GL_SAMPLER_2D;
 		}
 		return uniforms[index].type().glType();

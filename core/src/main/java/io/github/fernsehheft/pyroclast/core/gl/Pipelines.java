@@ -188,9 +188,9 @@ final class Pipelines {
 					if (format != VK_FORMAT_UNDEFINED && VertexLayout.isInteger(format) == a.integer()) {
 						attributes.get().set(location, binding(layout.bindings[location]), format, layout.offsets[location]);
 					} else if (a.integer()) {
-						attributes.get().set(location, DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SINT, 16);
+						attributes.get().set(location, DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SINT, 32 * location + 16);
 					} else {
-						attributes.get().set(location, DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SFLOAT, 0);
+						attributes.get().set(location, DEFAULTS_BINDING, VK_FORMAT_R32G32B32A32_SFLOAT, 32 * location);
 					}
 				}
 			}

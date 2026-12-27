@@ -114,6 +114,28 @@ public final class OpenGlMod {
 		}
 		""";
 
+	private static final String VOLUME_VERTEX = """
+		#version 150 core
+		in vec4 Tone;
+		in ivec2 Shift;
+		in vec4 Unset;
+		flat out vec4 tone;
+		void main() {
+			tone = vec4(Tone.x, float(Shift.y) / 10.0, Unset.x, Unset.w);
+			gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+		}
+		""";
+	private static final String VOLUME_FRAGMENT = """
+		#version 150 core
+		uniform sampler3D Volume;
+		uniform float Depth;
+		flat in vec4 tone;
+		out vec4 result;
+		void main() {
+			result = Depth < 0.0 ? tone : texture(Volume, vec3(0.5, 0.5, Depth));
+		}
+		""";
+
 	static boolean active;
 	/** How many frames this has drawn in. */
 	static int frames;
@@ -298,6 +320,7 @@ public final class OpenGlMod {
 			feedback(stack);
 			texels(stack);
 			layers(stack);
+			volume(stack);
 			// The original renderer offers these only with a newer version of OpenGL.
 			if (FabricLoader.getInstance().isModLoaded("pyroclast")) byName(stack);
 			expect("version", glGetInteger(GL_MAJOR_VERSION) >= 3 && glGetString(GL_VERSION) != null, glGetString(GL_VERSION));
@@ -463,6 +486,56 @@ public final class OpenGlMod {
 		glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 		glDeleteTextures(texture);
 		glDeleteFramebuffers(framebuffer);
+		glBindVertexArray(vertexArray);
+		glDeleteVertexArrays(array);
+		glDeleteProgram(p);
+	}
+
+	/** Values for attributes without an array, and a 3D texture. */
+	private static void volume(MemoryStack stack) {
+		int p = program(VOLUME_VERTEX, VOLUME_FRAGMENT);
+		int array = glGenVertexArrays();
+		glBindVertexArray(array);
+		int tone = glGetAttribLocation(p, "Tone");
+		int shift = glGetAttribLocation(p, "Shift");
+		glVertexAttrib2f(tone, 1, 0.5f);
+		glVertexAttribI2i(shift, 3, 2);
+		int texture = glGenTextures();
+		glBindTexture(GL_TEXTURE_3D, texture);
+		glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+		ByteBuffer slices = stack.malloc(8);
+		slices.putInt(0, 0xFF0000FF).putInt(4, 0xFF00FF00);
+		glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, 1, 1, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, slices);
+		glUseProgram(p);
+		glUniform1i(glGetUniformLocation(p, "Volume"), 0);
+		glBindFramebuffer(GL_FRAMEBUFFER, offscreen);
+		glViewport(0, 0, 64, 64);
+		glDisable(GL_BLEND);
+		ByteBuffer pixel = stack.calloc(4);
+		int depth = glGetUniformLocation(p, "Depth");
+		glUniform1f(depth, -1);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		expect("attribute values", pixel.getInt(0) == 0xFF0033FF, Integer.toHexString(pixel.getInt(0)));
+		glVertexAttrib4f(tone, 0, 0, 0, 1);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		expect("changed attribute value", pixel.getInt(0) == 0xFF003300, Integer.toHexString(pixel.getInt(0)));
+		glVertexAttribI2i(shift, 0, 0);
+		glUniform1f(depth, 1);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		expect("3D texture", pixel.getInt(0) == 0xFF00FF00, Integer.toHexString(pixel.getInt(0)));
+		glUniform1f(depth, 0.5f);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		int red = pixel.get(0) & 0xFF;
+		int green = pixel.get(1) & 0xFF;
+		expect("3D texture between two slices", Math.abs(red - 128) < 3 && Math.abs(green - 128) < 3, red + " " + green);
+		glBindTexture(GL_TEXTURE_3D, 0);
+		glDeleteTextures(texture);
 		glBindVertexArray(vertexArray);
 		glDeleteVertexArrays(array);
 		glDeleteProgram(p);

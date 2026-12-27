@@ -8,6 +8,7 @@ final class SamplerState {
 	private int magFilter = GL_LINEAR;
 	private int wrapS = GL_REPEAT;
 	private int wrapT = GL_REPEAT;
+	private int wrapR = GL_REPEAT;
 	private int minLod = -1000;
 	private int maxLod = 1000;
 	private float lodBias;
@@ -23,6 +24,7 @@ final class SamplerState {
 			case GL_TEXTURE_MAG_FILTER -> magFilter = v;
 			case GL_TEXTURE_WRAP_S -> wrapS = v;
 			case GL_TEXTURE_WRAP_T -> wrapT = v;
+			case GL_TEXTURE_WRAP_R -> wrapR = v;
 			case GL_TEXTURE_MIN_LOD -> minLod = v;
 			case GL_TEXTURE_MAX_LOD -> maxLod = v;
 			case GL_TEXTURE_LOD_BIAS -> lodBias = value;
@@ -40,7 +42,7 @@ final class SamplerState {
 			case GL_TEXTURE_MAG_FILTER -> magFilter;
 			case GL_TEXTURE_WRAP_S -> wrapS;
 			case GL_TEXTURE_WRAP_T -> wrapT;
-			case GL_TEXTURE_WRAP_R -> GL_REPEAT;
+			case GL_TEXTURE_WRAP_R -> wrapR;
 			case GL_TEXTURE_MIN_LOD -> minLod;
 			case GL_TEXTURE_MAX_LOD -> maxLod;
 			case GL_TEXTURE_COMPARE_FUNC -> GL_LEQUAL;
@@ -59,6 +61,6 @@ final class SamplerState {
 
 	/** @param bias is added to the mip level */
 	long sampler(int maxLevel, float bias) {
-		return Samplers.get(minFilter, magFilter, wrapS, wrapT, Math.max(0, minLod), Math.min(maxLod, maxLevel), lodBias + bias);
+		return Samplers.get(minFilter, magFilter, wrapS, wrapT, wrapR, Math.max(0, minLod), Math.min(maxLod, maxLevel), lodBias + bias);
 	}
 }
