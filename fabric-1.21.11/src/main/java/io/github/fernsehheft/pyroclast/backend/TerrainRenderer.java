@@ -29,7 +29,7 @@ import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.Util;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -234,14 +234,16 @@ public final class TerrainRenderer {
         // Buffers that are no longer visible keep the old object with the last submission that used them.
         use = new SectionDraws.Use();
         long now = Util.getMillis();
+        SectionDraws[] known = shadow ? null : VisibleSections.draws(visible);
         for (int i = 0, n = visible.size(); i < n; i++) {
-            RenderSection section = visible.get(i);
-            SectionDraws draws = SectionDraws.of(section.getSectionMesh());
+            SectionDraws draws = known == null ? SectionDraws.of(visible.get(i).getSectionMesh()) : known[i];
             if (draws == null || draws.first == null) continue;
+            RenderSection section = visible.get(i);
             if (shadow) draws.shadow = use;
             else draws.camera = use;
-            BlockPos origin = section.getRenderOrigin();
-            int groups = viewer.visible(origin.getX() >> 4, origin.getY() >> 4, origin.getZ() >> 4);
+            long position = section.getSectionNode();
+            int x = SectionPos.x(position), y = SectionPos.y(position), z = SectionPos.z(position);
+            int groups = viewer.visible(x, y, z);
             for (SectionDraws.Part part = draws.first; part != null; part = part.next()) layers[part.layer()].add(part, sectionCount, groups);
             float visibility = section.getVisibility(now);
             if (visibility < 1) {
@@ -250,9 +252,9 @@ public final class TerrainRenderer {
                 fading.add(section);
             }
             int at = sectionCount++ * 4;
-            sections[at] = origin.getX();
-            sections[at + 1] = origin.getY();
-            sections[at + 2] = origin.getZ();
+            sections[at] = x << 4;
+            sections[at + 1] = y << 4;
+            sections[at + 2] = z << 4;
             sections[at + 3] = Float.floatToRawIntBits(visibility);
         }
         for (ChunkSectionLayer layer : LAYERS) {

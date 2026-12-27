@@ -4,9 +4,9 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Predicate;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Notices when the visible terrain changes. The game looks at every visible section several times per frame, although
@@ -20,9 +20,13 @@ public final class VisibleSections {
     /** The sections that the camera sees. */
     static final Tracker camera = new Tracker();
 
-    private static final Selection withBlockEntities = new Selection(meshes, VisibleSections::hasBlockEntities);
-    private static final Selection translucent = new Selection(meshes, VisibleSections::isTranslucent);
-    private static final Selection dirty = new Selection(dirtied, RenderSection::isDirty);
+    /** What is known about each visible section, found in one pass because reaching all the meshes is slow. */
+    private static @Nullable SectionDraws[] draws = new SectionDraws[4096];
+    private static int drawsCount;
+    private static ObjectArrayList<RenderSection> withBlockEntities = new ObjectArrayList<>();
+    private static ObjectArrayList<RenderSection> translucent = new ObjectArrayList<>();
+    private static ObjectArrayList<RenderSection> dirty = new ObjectArrayList<>();
+    private static int seenList = -1, seenMeshes, seenDirtied;
 
     /** Compares a list of sections with the one of the frame before. */
     static final class Tracker {
@@ -55,49 +59,31 @@ public final class VisibleSections {
         }
     }
 
-    /** The visible sections with a property that only changes together with a counter. */
-    private static final class Selection {
-        final AtomicInteger counter;
-        final Predicate<RenderSection> filter;
-        ObjectArrayList<RenderSection> sections = new ObjectArrayList<>();
-        int listVersion = -1;
-        int count;
-
-        Selection(AtomicInteger counter, Predicate<RenderSection> filter) {
-            this.counter = counter;
-            this.filter = filter;
+    /** Looks at the sections again if there are others, or if some have a new mesh. */
+    private static void refresh(List<RenderSection> visible) {
+        int list = camera.version(visible);
+        // Read before the sections, so that a change in the meantime is noticed next time.
+        int meshesNow = meshes.get(), dirtiedNow = dirtied.get();
+        if (list == seenList && meshesNow == seenMeshes) return;
+        int size = visible.size();
+        if (draws.length < size) draws = new SectionDraws[size * 3 / 2];
+        withBlockEntities.clear();
+        translucent.clear();
+        dirty.clear();
+        for (int i = 0; i < size; i++) {
+            RenderSection section = visible.get(i);
+            if (section.isDirty()) dirty.add(section);
+            SectionMesh mesh = section.getSectionMesh();
+            SectionDraws known = SectionDraws.of(mesh);
+            draws[i] = known;
+            if (known != null ? known.blockEntities : !mesh.getRenderableBlockEntities().isEmpty()) withBlockEntities.add(section);
+            if (known != null ? known.translucent : mesh.hasTranslucentGeometry()) translucent.add(section);
         }
-
-        ObjectArrayList<RenderSection> of(List<RenderSection> visible) {
-            int list = camera.version(visible);
-            // Read before the sections, so that a change in the meantime is noticed next time.
-            int now = counter.get();
-            if (list == listVersion && now == count) return sections;
-            sections.clear();
-            for (RenderSection section : visible) {
-                if (filter.test(section)) sections.add(section);
-            }
-            listVersion = list;
-            count = now;
-            return sections;
-        }
-
-        void clear() {
-            sections = new ObjectArrayList<>();
-            listVersion = -1;
-        }
-    }
-
-    private static boolean hasBlockEntities(RenderSection section) {
-        SectionMesh mesh = section.getSectionMesh();
-        SectionDraws draws = SectionDraws.of(mesh);
-        return draws != null ? draws.blockEntities : !mesh.getRenderableBlockEntities().isEmpty();
-    }
-
-    private static boolean isTranslucent(RenderSection section) {
-        SectionMesh mesh = section.getSectionMesh();
-        SectionDraws draws = SectionDraws.of(mesh);
-        return draws != null ? draws.translucent : mesh.hasTranslucentGeometry();
+        if (size < drawsCount) Arrays.fill(draws, size, drawsCount, null);
+        drawsCount = size;
+        seenList = list;
+        seenMeshes = meshesNow;
+        seenDirtied = dirtiedNow;
     }
 
     public static void meshChanged() {
@@ -112,24 +98,44 @@ public final class VisibleSections {
         return meshes.get();
     }
 
+    /** The draws of each section, or null for one without. Longer than the list. */
+    static @Nullable SectionDraws[] draws(List<RenderSection> visible) {
+        refresh(visible);
+        return draws;
+    }
+
     public static ObjectArrayList<RenderSection> withBlockEntities(List<RenderSection> visible) {
-        return withBlockEntities.of(visible);
+        refresh(visible);
+        return withBlockEntities;
     }
 
     public static ObjectArrayList<RenderSection> translucent(List<RenderSection> visible) {
-        return translucent.of(visible);
+        refresh(visible);
+        return translucent;
     }
 
     public static ObjectArrayList<RenderSection> dirty(List<RenderSection> visible) {
-        return dirty.of(visible);
+        refresh(visible);
+        int now = dirtied.get();
+        if (now != seenDirtied) {
+            dirty.clear();
+            for (RenderSection section : visible) {
+                if (section.isDirty()) dirty.add(section);
+            }
+            seenDirtied = now;
+        }
+        return dirty;
     }
 
     /** Forgets the sections of a world that is being left. */
     public static void clear() {
         camera.clear();
-        withBlockEntities.clear();
-        translucent.clear();
-        dirty.clear();
+        Arrays.fill(draws, null);
+        drawsCount = 0;
+        withBlockEntities = new ObjectArrayList<>();
+        translucent = new ObjectArrayList<>();
+        dirty = new ObjectArrayList<>();
+        seenList = -1;
     }
 
     private VisibleSections() {}

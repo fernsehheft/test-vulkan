@@ -189,14 +189,18 @@ public final class Harness {
     }
 
     private static void bench() {
+        // Asking for the load takes about as long as 100 frames, so it must not be part of the measurement.
+        run(() -> {
+            OS.getCpuLoad();
+            OS.getProcessCpuLoad();
+        });
+        pause(2);
         run(() -> {
             benchmarking = true;
             benchStart = System.nanoTime();
             lastFrame = 0;
             frames = 0;
             gpuLoad = 0;
-            OS.getCpuLoad();
-            OS.getProcessCpuLoad();
         });
         steps.add(new Step(() -> !benchmarking, Integer.MAX_VALUE));
     }
