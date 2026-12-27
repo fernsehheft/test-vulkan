@@ -4,6 +4,38 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.3
+
+- 1.20.1: Higher frame rate where blocks of mods have everything drawn as soon as they are
+  done, such as display boards and nixie tubes of Create. They no longer keep other blocks
+  and creatures from being drawn together. This works for all mods that only fill buffers.
+- 1.20.1: Beacon beams outside of the picture are skipped. The game draws all of them, also
+  those behind you.
+- 1.20.1: Glass, water and other translucent things are sorted faster. The order is the same.
+- Both versions: Memory that was only needed while loading is given back.
+- Both versions: Once a minute, the log says what takes how much memory ("Memory in MB").
+  Please add such a line when you report that the game needs too much.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** without a graphics card, so draws and processor time, but no frame rates. 100
+display boards and 100 nixie tubes among chests, signs and creatures took 1130 draws per
+frame with 0.6.2 and take 19 now. With 144 beacons behind you, drawing blocks such as
+beacons and chests took 2.5 to 5 ms per frame and takes 0.2 ms now. How many FPS that
+brings was not measured.
+
+**Tested** in the cloud, without a graphics card. 1.20.1: five groups of mods and two shader
+packs, BSL and Complementary Reimagined, without errors. Beams of 144 beacons look the same
+in 2700 pairs of pictures from all directions. The new sorting gave the order of the game
+for all 613,000 quads that were compared. 1.21.11: the memory line was tested in the game,
+the finished state was only built. Not tested: the finished files on a real graphics card,
+multiplayer.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.6.2
 
 - 1.20.1: Fixed that the game took more and more memory outside of Java's limit where
