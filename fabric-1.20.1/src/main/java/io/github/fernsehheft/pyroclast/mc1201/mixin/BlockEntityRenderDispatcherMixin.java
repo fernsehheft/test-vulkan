@@ -3,6 +3,7 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts;
 import io.github.fernsehheft.pyroclast.mc1201.entity.EntityGroups;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
@@ -17,6 +18,7 @@ abstract class BlockEntityRenderDispatcherMixin {
 		target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderer;render(Lnet/minecraft/world/level/block/entity/BlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V"))
 	private static void pyroclast$group(BlockEntityRenderer<?> renderer, BlockEntity entity, float partialTick, PoseStack pose, MultiBufferSource buffers, int light,
 			int overlay, Operation<Void> original) {
+		FrameParts.drawn(entity.getBlockPos());
 		EntityGroups groups = EntityGroups.ofWorld();
 		if (groups == null) {
 			original.call(renderer, entity, partialTick, pose, buffers, light, overlay);

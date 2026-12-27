@@ -2,6 +2,9 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import io.github.fernsehheft.pyroclast.mc1201.debug.DebugDisplay;
+import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts;
+import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts.Part;
 import io.github.fernsehheft.pyroclast.mc1201.hud.HudParts;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
@@ -14,6 +17,11 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class GameRendererHudMixin {
 	@WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;F)V"))
 	private void pyroclast$reuseHud(Gui gui, GuiGraphics graphics, float partialTick, Operation<Void> original) {
-		HudParts.frame(graphics, () -> original.call(gui, graphics, partialTick));
+		FrameParts.push(Part.HUD);
+		HudParts.frame(graphics, () -> {
+			original.call(gui, graphics, partialTick);
+			DebugDisplay.draw(graphics);
+		});
+		FrameParts.pop();
 	}
 }

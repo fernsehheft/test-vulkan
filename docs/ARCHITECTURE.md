@@ -97,6 +97,20 @@ current world, so blending and the inverted crosshair stay right.
 
 The test mod measures this and compares the pictures with `-Dtestmod.hud=true`.
 
+## Debug display (1.20.1)
+
+F3+K (or *Debug Display* on the page Engine) shows on the screen where the time and the memory
+go, and writes the same to `logs/pyroclast-debug.txt` every 10 seconds. Versions with `-debug`
+in their name show it from the start. While it is hidden, it does nothing.
+
+- `FrameParts` measures the parts of a frame on the render thread. Waiting for the graphics card
+  (`GpuWait`, core) counts for itself, wherever it happens. Block entities are measured all at once.
+- `ModTimes` looks about 50 times a second from another thread at what the render thread does. The
+  time belongs to the innermost mod on the stack, so these values are estimates. "Minecraft" also
+  stands for our own code when the game called it.
+- F3+J switches *Helper Cores* and compares the time with and without them while the player
+  stands still.
+
 ## Minecraft 1.21.11
 
 This version renders through an internal GPU abstraction (`GpuDevice`,

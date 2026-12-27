@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK10.*;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentSkipListMap;
@@ -27,6 +28,9 @@ public final class MemoryLog {
 
     private static long next = System.nanoTime() + INTERVAL;
     private static boolean broken;
+    private static VulkanContext context;
+    private static LongSupplier uploads;
+    private static long cardLimit;
 
     private MemoryLog() {}
 
@@ -37,11 +41,16 @@ public final class MemoryLog {
 
     /** Called for every submission. */
     static void tick(VulkanContext ctx, LongSupplier uploads) {
+        context = ctx;
+        MemoryLog.uploads = uploads;
         long now = System.nanoTime();
         if (now - next < 0 || broken) return;
         next = now + INTERVAL;
         try {
-            LOGGER.info(line(ctx, uploads.getAsLong()));
+            StringBuilder out = new StringBuilder("Memory in MB:");
+            values().forEach((name, bytes) -> out.append(String.format(Locale.ROOT, " %s %d,", name, bytes >> 20)));
+            out.setLength(out.length() - 1);
+            LOGGER.info(out.toString());
         } catch (RuntimeException | LinkageError e) {
             // Some Java versions come without the parts that know about memory.
             broken = true;
@@ -49,18 +58,26 @@ public final class MemoryLog {
         }
     }
 
-    private static String line(VulkanContext ctx, long uploads) {
-        StringBuilder out = new StringBuilder("Memory in MB:");
+    /** How much the graphics card has for the game, in bytes. Known after {@link #values}. */
+    public static long cardLimit() {
+        return cardLimit;
+    }
+
+    /** Who has how much memory right now, in bytes. Only for the render thread. */
+    public static Map<String, Long> values() {
+        Map<String, Long> out = new LinkedHashMap<>();
+        VulkanContext ctx = context;
+        if (ctx == null) return out;
         // On Windows this is the private memory of the process, elsewhere its address space.
         if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean system) {
-            part(out, "process", system.getCommittedVirtualMemorySize());
+            out.put("process", system.getCommittedVirtualMemorySize());
         }
         MemoryUsage heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
-        part(out, "heap used", heap.getUsed());
-        part(out, "heap reserved", heap.getCommitted());
-        part(out, "Java besides heap", ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getCommitted());
+        out.put("heap used", heap.getUsed());
+        out.put("heap reserved", heap.getCommitted());
+        out.put("Java besides heap", ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getCommitted());
         for (BufferPoolMXBean pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
-            if (pool.getName().equals("direct")) part(out, "direct buffers", pool.getMemoryUsed());
+            if (pool.getName().equals("direct")) out.put("direct buffers", pool.getMemoryUsed());
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VmaBudget.Buffer budgets = VmaBudget.calloc(VK_MAX_MEMORY_HEAPS, stack);
@@ -69,22 +86,23 @@ public final class MemoryLog {
             vkGetPhysicalDeviceMemoryProperties(ctx.physicalDevice, memory);
             long card = 0;
             long system = 0;
+            long limit = 0;
             for (int i = 0; i < memory.memoryHeapCount(); i++) {
                 // Without the budget extension this is what the allocator has reserved.
                 long bytes = budgets.get(i).usage();
-                if ((memory.memoryHeaps(i).flags() & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) card += bytes;
-                else system += bytes;
+                if ((memory.memoryHeaps(i).flags() & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) {
+                    card += bytes;
+                    limit += budgets.get(i).budget();
+                } else {
+                    system += bytes;
+                }
             }
-            part(out, "Vulkan on the graphics card", card);
-            part(out, "Vulkan in main memory", system);
+            cardLimit = limit;
+            out.put("Vulkan on the graphics card", card);
+            out.put("Vulkan in main memory", system);
         }
-        part(out, "uploads", uploads);
-        PARTS.forEach((name, bytes) -> part(out, name, bytes.getAsLong()));
-        out.setLength(out.length() - 1);
-        return out.toString();
-    }
-
-    private static void part(StringBuilder out, String name, long bytes) {
-        out.append(String.format(Locale.ROOT, " %s %d,", name, bytes >> 20));
+        out.put("uploads", uploads.getAsLong());
+        PARTS.forEach((name, bytes) -> out.put(name, bytes.getAsLong()));
+        return out;
     }
 }

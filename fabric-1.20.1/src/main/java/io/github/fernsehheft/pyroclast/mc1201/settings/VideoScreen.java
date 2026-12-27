@@ -9,6 +9,7 @@ import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
 import io.github.fernsehheft.pyroclast.core.settings.Toggle;
 import io.github.fernsehheft.pyroclast.core.settings.UpscalingSetting;
 import io.github.fernsehheft.pyroclast.core.shaderpack.PackLibrary;
+import io.github.fernsehheft.pyroclast.mc1201.debug.DebugDisplay;
 import io.github.fernsehheft.pyroclast.mc1201.mixin.GameRendererAccessor;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.ShaderScreen;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
@@ -110,7 +111,10 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				Shortcut.FAST_MACHINES.setting(),
 				Shortcut.HELPER_CORES.setting(),
 				Shortcut.FAST_PARTICLES.setting(),
-				Shortcut.REUSE_HUD.setting());
+				Shortcut.REUSE_HUD.setting(),
+				null,
+				new Toggle("Debug Display", LOW, "Shows on the screen how long each part of a frame and each mod takes, how much memory is in use and what Helper Cores do. Also F3+K. The values go to logs/pyroclast-debug.txt too.",
+						DebugDisplay::isVisible, DebugDisplay::setVisible).withDefault(DebugDisplay.INITIALLY));
 		menu.link("Shader Packs", this::activePack, () -> mc.setScreen(new ShaderScreen(this)));
 	}
 

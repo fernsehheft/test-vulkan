@@ -2,6 +2,8 @@ package io.github.fernsehheft.pyroclast.mc1201.entity;
 
 import io.github.fernsehheft.pyroclast.core.entity.DataFetcher;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
+import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts;
+import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts.Part;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Camera;
@@ -78,6 +80,19 @@ public final class DistantMachines {
 	private static final DataFetcher TICK = new DataFetcher("blocks in a tick");
 	private static final DataFetcher LATER = new DataFetcher("blocks that waited");
 	private static int ticked;
+	private static int close;
+	private static int tied;
+	private static int late;
+	private static volatile Counts counts = new Counts(0, 0, 0, 0);
+
+	/**
+	 * The blocks of the last tick.
+	 *
+	 * @param close   too close to wait
+	 * @param tied    of a kind that moves or changes something, so it may not wait
+	 * @param waiting do several steps at once later
+	 */
+	public record Counts(int all, int close, int tied, int waiting) {}
 	private static long now;
 
 	static {
@@ -91,12 +106,29 @@ public final class DistantMachines {
 	public static void beginTick(List<TickingBlockEntity> blocks, Level level) {
 		now = level.getGameTime();
 		if (now != preparedFor) prepare(now);
-		ticked = 0;
+		ticked = close = tied = late = 0;
 		TICK.start(blocks, 0, blocks.size(), block -> block instanceof BlockWork work ? work.pyroclast$worksNow() : null);
 	}
 
 	public static void endTick() {
 		TICK.stop();
+		counts = new Counts(ticked, close, tied, late);
+	}
+
+	public static Counts counts() {
+		return counts;
+	}
+
+	/** What the other cores do for the blocks in a tick and for those that waited. */
+	public static String[] helperStatus() {
+		return new String[] {TICK.status(), LATER.status()};
+	}
+
+	/** Called for every block in a tick with its {@link #interval}, to count them. */
+	public static void decided(Kind kind, int interval) {
+		if (interval == 0) close++;
+		else if (interval > 1) late++;
+		else if (!kind.canWait()) tied++;
 	}
 
 	/** Called for every block in a tick. */
@@ -199,6 +231,7 @@ public final class DistantMachines {
 			// A bit ahead of time, because the next tick may come before the next frame.
 			int until = part >= 1 ? waiting.size() : Math.min(waiting.size(), (int) (waiting.size() * (part * 1.2F + 0.1F)));
 			working = true;
+			FrameParts.push(Part.WAITING_BLOCKS);
 			LATER.start(waiting, done, until, block -> block instanceof BlockWork work ? work.pyroclast$blockEntity() : null);
 			try {
 				while (done < until) {
@@ -207,6 +240,7 @@ public final class DistantMachines {
 				}
 			} finally {
 				LATER.stop();
+				FrameParts.pop();
 				working = false;
 			}
 			if (done < waiting.size()) return;

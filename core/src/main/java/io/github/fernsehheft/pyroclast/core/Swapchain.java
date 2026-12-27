@@ -95,6 +95,16 @@ public final class Swapchain implements AutoCloseable {
 
     /** Submits the frame and presents it if an image was acquired. Returns the submitted serial. */
     public long submitAndPresent() {
+        long start = System.nanoTime();
+        try {
+            return submitAndPresentNow();
+        } finally {
+            // Some drivers wait in here for the frames before.
+            GpuWait.since(start);
+        }
+    }
+
+    private long submitAndPresentNow() {
         if (acquired < 0) return commands.submit();
         long signal = presentSemaphores[acquired];
         long serial = commands.submit(acquiredSemaphore, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, signal);
@@ -116,7 +126,9 @@ public final class Swapchain implements AutoCloseable {
             for (int attempt = 0; attempt < 3; attempt++) {
                 if ((stale || handle == NULL) && !recreate(wantedWidth, wantedHeight)) return false;
                 long semaphore = acquireSemaphores[acquireIndex];
+                long start = System.nanoTime();
                 int result = vkAcquireNextImageKHR(ctx.device, handle, -1L, semaphore, NULL, index);
+                GpuWait.since(start);
                 if (result == VK_ERROR_OUT_OF_DATE_KHR) {
                     stale = true;
                     continue;

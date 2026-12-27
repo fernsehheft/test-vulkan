@@ -71,6 +71,7 @@ abstract class TickingBlockEntityMixin implements BlockWork {
 		DistantMachines.tickedOne();
 		long time = pyroclast$level.getGameTime();
 		int interval = Shortcut.FAST_MACHINES.isEnabled() ? DistantMachines.interval(pyroclast$kind, pyroclast$pos, time) : 0;
+		DistantMachines.decided(pyroclast$kind, interval);
 		pyroclast$missed++;
 		pyroclast$last = time;
 		if (interval <= 1) pyroclast$work(interval == 1);

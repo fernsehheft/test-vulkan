@@ -81,6 +81,7 @@ public final class DataFetcher {
 	private long started;
 	private int count;
 	private boolean helping;
+	private volatile int length;
 
 	/** @param name what the work is, for the log */
 	public DataFetcher(String name) {
@@ -99,6 +100,7 @@ public final class DataFetcher {
 	 */
 	public void start(List<?> list, int start, int end, Function<Object, Object> target) {
 		count = 0;
+		length = end - start;
 		if (end - start < FEWEST || HELPERS == 0 || broken || !Shortcut.HELPER_CORES.isEnabled()) return;
 		count = end - start;
 		helping = trial.next();
@@ -115,6 +117,20 @@ public final class DataFetcher {
 				LockSupport.unpark(threads[i]);
 			}
 		}
+	}
+
+	/** What the other cores do for this work right now, in words. */
+	public String status() {
+		if (!Shortcut.HELPER_CORES.isEnabled()) return "switched off";
+		if (HELPERS == 0) return "not possible, fewer than 4 cores";
+		if (broken) return "failed, see the log";
+		if (length < FEWEST) return "idle, only " + length + " of at least " + FEWEST + " blocks";
+		String measured = trial.measured;
+		return measured == null ? "trying out" : measured;
+	}
+
+	public static int helpers() {
+		return HELPERS;
 	}
 
 	/** Tells the other cores where the work is. */
@@ -265,6 +281,8 @@ public final class DataFetcher {
 		private int runs;
 		private boolean helps;
 		private boolean known;
+		/** The latest result in words. */
+		private volatile String measured;
 
 		/** Whether to use the other cores in the next run. */
 		boolean next() {
@@ -291,9 +309,10 @@ public final class DataFetcher {
 			helps = help < without * 0.92;
 			counts[0] = counts[1] = 0;
 			pause = PAUSE;
+			measured = String.format(java.util.Locale.ROOT, "%s, %.0f ns per block with and %.0f ns without", helps ? "on" : "off", help, without);
 			if (known && helps == before) return null;
 			known = true;
-			return String.format(java.util.Locale.ROOT, "%s, %.0f ns per block with and %.0f ns without", helps ? "on" : "off", help, without);
+			return measured;
 		}
 
 		private static double median(double[] values) {

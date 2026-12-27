@@ -12,8 +12,8 @@ import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
  * on the CPU, acquiring an image, submitting and presenting, waiting for the
  * GPU, and the time the GPU itself was busy.
  */
-final class FrameTimer {
-	static final boolean ENABLED = Boolean.getBoolean("pyroclast.timing");
+public final class FrameTimer {
+	private static final boolean LOGGED = Boolean.getBoolean("pyroclast.timing");
 	private static final int SLOTS = 4;
 	private static final String[] NAMES = {"record", "acquire", "present", "wait", "gpu"};
 
@@ -26,11 +26,27 @@ final class FrameTimer {
 	private static int frameCount;
 	private static final long[] marks = new long[4];
 
+	/** Whether the current frame is measured. */
+	private static boolean active;
+	private static boolean wanted = LOGGED;
+	private static double gpuMillis;
+
 	private FrameTimer() {}
+
+	/** Measures without writing to the log. Only for the render thread. */
+	public static void setMeasuring(boolean on) {
+		wanted = on || LOGGED;
+	}
+
+	/** How long the graphics card was busy with one of the last frames. */
+	public static double gpuMillis() {
+		return gpuMillis;
+	}
 
 	/** Called at the start of a frame's commands. */
 	static void begin() {
-		if (!ENABLED) return;
+		active = wanted;
+		if (!active) return;
 		if (pool == 0) {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
 				LongBuffer handle = stack.mallocLong(1);
@@ -45,7 +61,8 @@ final class FrameTimer {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
 				LongBuffer times = stack.mallocLong(2);
 				if (vkGetQueryPoolResults(Gpu.device(), pool, slot, 2, times, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
-					add(4, times.get(1) - times.get(0));
+					gpuMillis = (times.get(1) - times.get(0)) * Gpu.context().timestampPeriod / 1e6;
+					add(4, (long) (gpuMillis * 1e6));
 				}
 			}
 		}
@@ -54,7 +71,7 @@ final class FrameTimer {
 	}
 
 	static void mark(int index) {
-		if (!ENABLED) return;
+		if (!active) return;
 		marks[index] = System.nanoTime();
 		if (index == 1 && pool != 0) {
 			vkCmdWriteTimestamp2(Gpu.mainCmd(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, (int) (frames % SLOTS) * 2 + 1);
@@ -62,7 +79,7 @@ final class FrameTimer {
 	}
 
 	static void end() {
-		if (!ENABLED) return;
+		if (!active) return;
 		long now = System.nanoTime();
 		if (last != 0) add(0, marks[0] - last);
 		for (int i = 0; i < 2; i++) add(i + 1, marks[i + 1] - marks[i]);
@@ -70,7 +87,7 @@ final class FrameTimer {
 		last = now;
 		if (pool != 0) frames++;
 		frameCount++;
-		if (now - reported > 1_000_000_000L) {
+		if (LOGGED && now - reported > 1_000_000_000L) {
 			StringBuilder line = new StringBuilder("frame ms (average/worst):");
 			for (int i = 0; i < NAMES.length; i++) {
 				line.append(String.format(Locale.ROOT, " %s %.2f/%.2f", NAMES[i], sums[i] / frameCount, worst[i]));

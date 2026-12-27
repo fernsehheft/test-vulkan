@@ -253,9 +253,11 @@ public final class Commands implements AutoCloseable {
     public boolean await(long serial, long timeoutNanos) {
         if (isComplete(serial)) return true;
         if (serial >= current.serial) throw new IllegalStateException("Waiting for work that was not submitted");
+        long start = System.nanoTime();
         try (MemoryStack stack = stackPush()) {
             int result = vkWaitSemaphores(ctx.device, VkSemaphoreWaitInfo.calloc(stack).sType$Default()
                     .semaphoreCount(1).pSemaphores(stack.longs(timeline)).pValues(stack.longs(serial)), timeoutNanos);
+            GpuWait.since(start);
             VulkanException.check(result, "vkWaitSemaphores");
             if (result == VK_TIMEOUT) return false;
         }
