@@ -29,6 +29,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
@@ -132,7 +133,9 @@ public final class DebugDisplay {
 
 	public static void draw(GuiGraphics graphics) {
 		Minecraft minecraft = Minecraft.getInstance();
-		if (!visible || minecraft.options.renderDebug || !HudParts.begin(NAME)) return;
+		// Menus would be hard to read on top of it.
+		boolean menu = minecraft.screen != null && !(minecraft.screen instanceof ChatScreen);
+		if (!visible || menu || minecraft.options.renderDebug || !HudParts.begin(NAME)) return;
 		List<String> lines = DebugDisplay.lines;
 		Font font = minecraft.font;
 		double guiScale = minecraft.getWindow().getGuiScale();
