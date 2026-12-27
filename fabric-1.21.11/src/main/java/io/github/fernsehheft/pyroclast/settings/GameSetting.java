@@ -19,6 +19,9 @@ final class GameSetting<T> extends Setting {
         return value;
     }).toList();
 
+    /** While the game quits, its largest GUI scale is 2147483646, and a list of all those values would need all memory. */
+    private static final int MOST_STEPS = 1000;
+
     final OptionInstance<T> option;
     private final Supplier<List<T>> values;
     private final String description;
@@ -51,7 +54,7 @@ final class GameSetting<T> extends Setting {
         } else if (set instanceof OptionInstance.SliderableEnum<?> all) {
             values = constant(all.values());
         } else if (set instanceof OptionInstance.ClampingLazyMaxIntRange range) {
-            values = () -> cast(IntStream.rangeClosed(range.minInclusive(), range.maxInclusive()).boxed().toList());
+            values = () -> cast(IntStream.rangeClosed(range.minInclusive(), Math.min(range.maxInclusive(), MOST_STEPS)).boxed().toList());
         } else if (set instanceof OptionInstance.IntRange range) {
             values = constant(IntStream.rangeClosed(range.minInclusive(), range.maxInclusive()).boxed().toList());
             kind = Kind.SLIDER;
