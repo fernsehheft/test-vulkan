@@ -74,6 +74,9 @@ def main():
         shutil.copytree(world, run / "saves" / "compare", ignore=shutil.ignore_patterns("session.lock"))
 
     limit = "1500" if creating else "600"
+    if not creating:
+        # Reading back pictures for the overview would cost time in the measurements.
+        os.environ["TEST_LIVE_PICTURE"] = ""
     game = subprocess.Popen([sys.executable, "-u", str(ROOT / "tools" / "hidden_run.py"), "--timeout", limit, "--log", str(run / "game.log"),
                              "--cwd", str(run), "--", os.environ.get("GAME_JAVA") or "java", "@" + str(run / "java.args")],
                             stdout=subprocess.PIPE, text=True)
