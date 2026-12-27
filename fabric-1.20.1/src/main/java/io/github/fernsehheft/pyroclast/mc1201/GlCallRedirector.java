@@ -1,10 +1,12 @@
 package io.github.fernsehheft.pyroclast.mc1201;
 
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.fabricmc.loader.api.FabricLoader;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.MethodVisitor;
@@ -32,6 +34,7 @@ public final class GlCallRedirector implements IMixinConfigPlugin {
 		// LWJGL lists all device extensions on its thread-local stack, and current drivers
 		// have more of them than fit into the default 64 KiB. It reads this only once.
 		if (Integer.getInteger("org.lwjgl.system.stackSize", 0) < 512) System.setProperty("org.lwjgl.system.stackSize", "512");
+		EngineOptions.load(FabricLoader.getInstance().getConfigDir());
 
 		// Read the class file instead of loading the class, which is too early here.
 		facadeMethods = new HashSet<>();

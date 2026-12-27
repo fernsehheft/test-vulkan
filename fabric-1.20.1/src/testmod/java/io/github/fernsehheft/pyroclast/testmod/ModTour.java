@@ -47,7 +47,7 @@ final class ModTour {
 		visit("creative", () -> new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), true));
 		visit("pause", () -> new PauseScreen(true));
 		visit("options", () -> new OptionsScreen(null, mc.options));
-		visit("video", () -> new VideoSettingsScreen(null, mc.options));
+		visit("video", () -> new VideoSettingsScreen(new PauseScreen(true), mc.options));
 		visit("chat", () -> new ChatScreen(""));
 		visit("advancements", () -> new AdvancementsScreen(mc.player.connection.getAdvancements()));
 		TestDriver.commands("fill -1 151 1 1 153 1 minecraft:bricks", "setblock -2 151 0 minecraft:red_banner[rotation=8]", "summon minecraft:pig 2 151 0 {Tags:[\"victim\"],NoAI:1b,Rotation:[180f,0f]}");

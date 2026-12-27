@@ -21,6 +21,7 @@
     "RenderChunkRegionMixin",
     "RenderChunkStorageMixin",
     "RenderTargetMixin",
+    "RenderedBufferMixin",
     "TimerQueryMixin",
     "TooltipAccessor",
     "VertexBufferMixin",

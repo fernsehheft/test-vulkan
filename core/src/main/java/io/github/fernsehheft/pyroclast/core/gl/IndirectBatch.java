@@ -4,6 +4,7 @@ import static org.lwjgl.opengl.GL11.GL_TRIANGLES;
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK10.vkCmdDrawIndexedIndirect;
 
+import io.github.fernsehheft.pyroclast.core.BlockSides;
 import java.util.Arrays;
 
 /**
@@ -44,16 +45,16 @@ public final class IndirectBatch {
 		/** An entry is null if the mesh uses the shared index buffer. */
 		private GlBuffer[] indexBuffers = new GlBuffer[256];
 
-		void add(Mesh mesh) {
+		void add(Mesh mesh, long skippedBytes, int indexCount) {
 			if (size == vertexOffsets.length) {
 				ints = Arrays.copyOf(ints, size * 2 * INTS);
 				vertexOffsets = Arrays.copyOf(vertexOffsets, size * 2);
 				indexBuffers = Arrays.copyOf(indexBuffers, size * 2);
 			}
-			vertexOffsets[size] = mesh.vertexOffset;
+			vertexOffsets[size] = mesh.vertexOffset + skippedBytes;
 			indexBuffers[size] = mesh.indices;
 			int i = size++ * INTS;
-			ints[i] = mesh.indexCount;
+			ints[i] = indexCount;
 			ints[i + 1] = mesh.indexSize;
 			ints[i + 2] = mesh.x;
 			ints[i + 3] = mesh.y;
@@ -91,7 +92,24 @@ public final class IndirectBatch {
 		}
 
 		public void add(Mesh mesh) {
-			group(mesh.vertexBuffer).add(mesh);
+			add(mesh, 0, mesh.indexCount);
+		}
+
+		/** Adds the quads of a mesh with shared indices that are in the given groups, see {@link BlockSides}. */
+		public void add(Mesh mesh, int[] sides, int stride, int groups) {
+			int start = -1;
+			for (int g = 0; g <= BlockSides.GROUPS; g++) {
+				if ((groups >> g & 1) != 0) {
+					if (start < 0) start = sides[g];
+				} else if (start >= 0) {
+					if (sides[g] > start) add(mesh, 4L * start * stride, (sides[g] - start) * 6);
+					start = -1;
+				}
+			}
+		}
+
+		private void add(Mesh mesh, long skippedBytes, int indexCount) {
+			group(mesh.vertexBuffer).add(mesh, skippedBytes, indexCount);
 			size++;
 		}
 

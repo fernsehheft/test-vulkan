@@ -1,7 +1,9 @@
 package io.github.fernsehheft.pyroclast.mc1201;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.fernsehheft.pyroclast.core.BlockSides;
 import io.github.fernsehheft.pyroclast.core.gl.IndirectBatch;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -38,6 +40,8 @@ public final class TerrainRenderer {
 		/** Of any section, since all have the same vertex format. */
 		private int vertexArray;
 		private int version = -1;
+		/** Shows everything until it is moved, which only happens for what the camera sees. */
+		private final BlockSides.Viewer viewer = new BlockSides.Viewer();
 
 		void clear() {
 			List<RenderType> types = RenderType.chunkBufferLayers();
@@ -50,12 +54,7 @@ public final class TerrainRenderer {
 		}
 
 		void add(SectionMeshes section) {
-			for (int i = 0; i < meshes.length; i++) {
-				IndirectBatch.Mesh mesh = section.layer(i);
-				if (mesh == null) continue;
-				meshes[i].add(mesh);
-				vertexArray = section.vertexArray;
-			}
+			if (section.addTo(meshes, viewer)) vertexArray = section.vertexArray;
 		}
 
 		void draw(RenderType type, double x, double y, double z) {
@@ -144,6 +143,7 @@ public final class TerrainRenderer {
 			shadow.draw(type, x, y, z);
 			return;
 		}
+		if (EngineOptions.skipHiddenSides ? VISIBLE.viewer.move(x, y, z) : VISIBLE.viewer.showEverything()) VISIBLE.version = -1;
 		refresh(sections);
 		VISIBLE.draw(type, x, y, z);
 	}

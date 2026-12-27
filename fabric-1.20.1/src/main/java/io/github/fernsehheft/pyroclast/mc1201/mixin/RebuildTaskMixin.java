@@ -2,10 +2,13 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.fernsehheft.pyroclast.mc1201.SectionMeshes;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
+import java.util.Map;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
 import org.spongepowered.asm.mixin.Final;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.BlockIdConsumer;
@@ -47,6 +50,12 @@ abstract class RebuildTaskMixin {
 	@Unique
 	private static void pyroclast$unmark(VertexConsumer buffer) {
 		if (buffer instanceof BlockIdConsumer ids) ids.pyroclast$setLightBits(0);
+	}
+
+	@WrapOperation(method = "compile", require = 0, at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", remap = false))
+	private Object pyroclast$sortSides(Map<?, ?> meshes, Object type, Object mesh, Operation<Object> original) {
+		if (type instanceof RenderType layer && mesh instanceof BufferBuilder.RenderedBuffer buffer) SectionMeshes.sortSides(layer, buffer);
+		return original.call(meshes, type, mesh);
 	}
 
 	/** The section that this task belongs to. */
