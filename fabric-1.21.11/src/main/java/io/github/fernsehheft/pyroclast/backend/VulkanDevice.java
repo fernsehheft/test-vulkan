@@ -51,6 +51,7 @@ public final class VulkanDevice extends GlDevice {
     private static final long ARENA_BLOCK_SIZE = 64L << 20;
 
     private static @Nullable VulkanDevice instance;
+    private static VulkanEngine engine;
     private static boolean vsync;
 
     final VulkanContext context;
@@ -76,12 +77,12 @@ public final class VulkanDevice extends GlDevice {
     private int frameIndex;
 
     public static VulkanDevice create(long window, ShaderSource shaderSource) {
-        VulkanEngine engine = VulkanEngine.create(window);
+        engine = VulkanEngine.create(window);
         OpenGlBridge.install(engine);
-        return new VulkanDevice(window, shaderSource, engine);
+        return new VulkanDevice(window, shaderSource);
     }
 
-    private VulkanDevice(long window, ShaderSource shaderSource, VulkanEngine engine) {
+    private VulkanDevice(long window, ShaderSource shaderSource) {
         super(window, 0, false, shaderSource, false);
         this.shaderSource = shaderSource;
         this.context = engine.context();
@@ -321,18 +322,22 @@ public final class VulkanDevice extends GlDevice {
         commands.defer(() -> old.forEach(VulkanPipeline::destroy));
     }
 
-    // The constructor of the superclass already asks for the names.
-    @Override public String getImplementationInformation() { return context.deviceName + " Vulkan " + context.apiVersion + ", driver " + context.driverVersion; }
-    @Override public List<String> getLastDebugMessages() { return context.lastDebugMessages(); }
-    @Override public boolean isDebuggingEnabled() { return context.debug; }
-    @Override public String getVendor() { return context == null ? "" : context.vendorName; }
+    // Other mods ask for these while the constructor of the superclass is still running, so they must not use fields.
+    @Override public String getImplementationInformation() { return gpu().deviceName + " Vulkan " + gpu().apiVersion + ", driver " + gpu().driverVersion; }
+    @Override public List<String> getLastDebugMessages() { return gpu().lastDebugMessages(); }
+    @Override public boolean isDebuggingEnabled() { return gpu().debug; }
+    @Override public String getVendor() { return gpu().vendorName; }
     @Override public String getBackendName() { return "Vulkan"; }
-    @Override public String getVersion() { return context.apiVersion + " (driver " + context.driverVersion + ")"; }
-    @Override public String getRenderer() { return context == null ? "" : context.deviceName; }
-    @Override public int getMaxTextureSize() { return context.maxTextureSize; }
-    @Override public int getUniformOffsetAlignment() { return Math.max(16, context.uniformAlignment); }
+    @Override public String getVersion() { return gpu().apiVersion + " (driver " + gpu().driverVersion + ")"; }
+    @Override public String getRenderer() { return gpu().deviceName; }
+    @Override public int getMaxTextureSize() { return gpu().maxTextureSize; }
+    @Override public int getUniformOffsetAlignment() { return Math.max(16, gpu().uniformAlignment); }
     @Override public List<String> getEnabledExtensions() { return List.of("VK_KHR_swapchain", "VK_KHR_push_descriptor"); }
-    @Override public int getMaxSupportedAnisotropy() { return Math.max(1, (int) context.maxAnisotropy); }
+    @Override public int getMaxSupportedAnisotropy() { return Math.max(1, (int) gpu().maxAnisotropy); }
+
+    private static VulkanContext gpu() {
+        return engine.context();
+    }
 
     @Override
     public void close() {

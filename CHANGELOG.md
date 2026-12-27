@@ -4,6 +4,21 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.2.1
+
+- 1.21.11: Fixed a crash on startup with MaLiLib and other mods that ask for the
+  graphics card's name or version early.
+- 1.21.11: Fabric Loader now names Sodium, Iris and other renderer mods as
+  incompatible at launch, as it already did on 1.20.1.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+Known limits are the same as in 0.2.0. Do not switch Pyroclast on or off while the
+game is running.
+
 ## 0.2.0
 
 - Fixed a crash on startup with mods that call OpenGL themselves, for example

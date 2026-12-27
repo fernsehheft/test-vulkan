@@ -4,7 +4,7 @@ The game runs with its original, obfuscated jar and Fabric Loader, without any o
 the development tools, and opens the world of an earlier harness run.
 
 First: ./gradlew :fabric-1.21.11:build :fabric-1.21.11:writeLaunchArgs, then run_harness.sh run-vulkan
-Usage: python tools/run_release_1211.py [timeout seconds]
+Usage: python tools/run_release_1211.py [timeout seconds] [folder with more mods to load]
 Output: fabric-1.21.11/run-release/game.log
 """
 import pathlib
@@ -24,6 +24,9 @@ shutil.rmtree(run, ignore_errors=True)
 (run / "mods").mkdir(parents=True)
 shutil.copy(ROOT / "tools" / "harness-options.txt", run / "options.txt")
 shutil.copy(next((MODULE / "build" / "libs").glob("pyroclast-mc1.21.11-*[0-9].jar")), run / "mods")
+if len(sys.argv) > 2:
+    for mod in pathlib.Path(sys.argv[2]).glob("*.jar"):
+        shutil.copy(mod, run / "mods")
 shutil.copytree(MODULE / "run-vulkan" / "saves" / "harness", run / "saves" / "world", ignore=shutil.ignore_patterns("session.lock"))
 
 cache = pathlib.Path.home() / ".gradle" / "caches" / "fabric-loom" / "1.21.11"
