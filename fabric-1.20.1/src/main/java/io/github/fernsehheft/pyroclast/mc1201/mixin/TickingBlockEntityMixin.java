@@ -3,15 +3,20 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
+import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Looking up the state of every ticking block in its chunk is slow with thousands of them, because it is hardly ever in
@@ -22,6 +27,63 @@ abstract class TickingBlockEntityMixin {
 	@Shadow
 	@Final
 	private BlockEntity blockEntity;
+
+	/** What is known about its kind, or null as long as that is not clear. Never set on the server. */
+	@Unique
+	private DistantMachines.Kind pyroclast$kind;
+	/** Whether it works like in the original game. */
+	@Unique
+	private boolean pyroclast$plain;
+	@Unique
+	private byte pyroclast$missed;
+	// Kept here, because reading them from the block entity is what takes so long.
+	@Unique
+	private BlockPos pyroclast$pos;
+	@Unique
+	private Level pyroclast$level;
+
+	@Shadow
+	public abstract void tick();
+
+	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
+	private void pyroclast$wait(CallbackInfo ci) {
+		if (pyroclast$plain) return;
+		if (pyroclast$kind == null) {
+			Level level = blockEntity.getLevel();
+			if (level == null) return;
+			if (!level.isClientSide) {
+				pyroclast$plain = true;
+				return;
+			}
+			pyroclast$kind = DistantMachines.kind(blockEntity);
+			pyroclast$pos = blockEntity.getBlockPos();
+			pyroclast$level = level;
+		}
+		ci.cancel();
+		if (DistantMachines.isWorking()) {
+			pyroclast$work(true);
+			return;
+		}
+		long time = pyroclast$level.getGameTime();
+		int interval = Shortcut.FAST_MACHINES.isEnabled() ? DistantMachines.interval(pyroclast$kind, pyroclast$pos, time) : 0;
+		pyroclast$missed++;
+		if (interval <= 1) pyroclast$work(interval == 1);
+		else if (DistantMachines.isTurn(pyroclast$pos, time, interval)) DistantMachines.later((TickingBlockEntity) this, pyroclast$level);
+	}
+
+	@Unique
+	private void pyroclast$work(boolean watch) {
+		int steps = pyroclast$missed;
+		pyroclast$missed = 0;
+		int before = DistantMachines.effects();
+		pyroclast$plain = true;
+		try {
+			for (int i = 0; i < steps; i++) tick();
+		} finally {
+			pyroclast$plain = false;
+		}
+		if (watch) DistantMachines.watched(pyroclast$kind, before);
+	}
 
 	@WrapOperation(method = "tick", require = 0, at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/world/level/chunk/LevelChunk;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"))

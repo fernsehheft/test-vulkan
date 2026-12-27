@@ -1,6 +1,7 @@
 package io.github.fernsehheft.pyroclast.testmod;
 
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
+import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
 import io.github.fernsehheft.pyroclast.mc1201.entity.EntityGroups;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -48,6 +49,7 @@ final class MachineBase {
 		static void set(boolean groups, boolean ticks) {
 			EntityGroups.learning = groups;
 			Shortcut.FAST_MACHINES.setEnabled(ticks);
+			DistantMachines.enabled = ticks;
 		}
 	}
 }

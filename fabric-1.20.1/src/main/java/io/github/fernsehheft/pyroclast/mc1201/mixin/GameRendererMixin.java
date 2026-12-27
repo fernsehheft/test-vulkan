@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.HandRenderer;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
 import net.minecraft.client.Camera;
@@ -38,6 +39,11 @@ abstract class GameRendererMixin implements HandRenderer {
 
 	@Shadow
 	public abstract void resetProjectionMatrix(Matrix4f projection);
+
+	@Inject(method = "render", at = @At("HEAD"))
+	private void pyroclast$letBlocksWork(float partialTick, long time, boolean renderLevel, CallbackInfo ci) {
+		DistantMachines.work(Minecraft.getInstance().level, partialTick);
+	}
 
 	@Inject(method = "renderLevel", at = @At("HEAD"))
 	private void pyroclast$loadPack(CallbackInfo ci) {

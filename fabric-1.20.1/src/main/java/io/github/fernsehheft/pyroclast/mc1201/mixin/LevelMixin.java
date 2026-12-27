@@ -1,0 +1,30 @@
+package io.github.fernsehheft.pyroclast.mc1201.mixin;
+
+import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(Level.class)
+abstract class LevelMixin {
+	@Shadow
+	@Final
+	public boolean isClientSide;
+
+	@Inject(method = "tickBlockEntities", at = @At("HEAD"))
+	private void pyroclast$finishWaiting(CallbackInfo ci) {
+		if (isClientSide) DistantMachines.work((Level) (Object) this, 1);
+	}
+
+	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
+	private void pyroclast$changed(BlockPos pos, BlockState state, int flags, int depth, CallbackInfoReturnable<Boolean> cir) {
+		if (isClientSide) DistantMachines.hasEffect();
+	}
+}
