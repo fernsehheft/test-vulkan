@@ -4,6 +4,7 @@ import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK10.*;
 
+import io.github.fernsehheft.pyroclast.core.UploadReads;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -242,6 +243,7 @@ public final class DrawList {
 			long streamed = buffer.streamed();
 			if (streamed != NULL) {
 				long kept = buffer.kept();
+				if (kept < 0) UploadReads.add(buffer.streamedLength() - offset);
 				draw.offsets[i] = kept >= 0 ? kept + offset : keep(streamed + offset, buffer.streamedLength() - offset);
 				draw.vertexBytes += buffer.streamedLength() - offset;
 			} else {
@@ -255,6 +257,7 @@ public final class DrawList {
 			long streamed = indices.streamed();
 			if (streamed != NULL) {
 				long kept = indices.kept();
+				if (kept < 0) UploadReads.add((long) count * indexSize);
 				draw.indexOffset = kept >= 0 ? kept + indexOffset : keep(streamed + indexOffset, (long) count * indexSize);
 			} else {
 				draw.indices = indices;

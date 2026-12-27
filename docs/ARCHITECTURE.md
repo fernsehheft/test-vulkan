@@ -106,10 +106,15 @@ in their name show it from the start. While it is hidden, it does nothing.
 - `FrameParts` measures the parts of a frame on the render thread. Waiting for the graphics card
   (`GpuWait`, core) counts for itself, wherever it happens. Block entities are measured all at once.
 - `ModTimes` looks about 50 times a second from another thread at what the render thread does. The
-  time belongs to the innermost mod on the stack, so these values are estimates. "Minecraft" also
-  stands for our own code when the game called it.
+  time belongs to the innermost mod on the stack, so these values are estimates. Our own code
+  counts as Pyroclast, whoever called it.
+- `UploadReads` (core) counts what the render thread reads from memory made for writing, which
+  can be very slow on real graphics cards. It should be close to zero. Software drivers use normal memory
+  there, so in tests only this number shows such a mistake.
 - F3+J switches *Helper Cores* and compares the time with and without them while the player
-  stands still.
+  stands still. F3+U does the same with the blocks that wait (`DistantMachines`).
+- The file also describes the slowest stutters: their parts, what the render thread was seen
+  doing, how much of the time it had a core at all (`JavaWork`), and memory clean-ups.
 
 ## Minecraft 1.21.11
 

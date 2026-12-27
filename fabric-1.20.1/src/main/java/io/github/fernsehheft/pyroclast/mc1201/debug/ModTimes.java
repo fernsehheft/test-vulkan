@@ -13,7 +13,8 @@ import net.fabricmc.loader.api.ModContainer;
 
 /**
  * Finds out which mods the render thread works for, by looking many times a second at what it is doing. The time belongs
- * to the innermost mod on the stack, so the game's code counts for the mod that called it. Only for one thread.
+ * to the innermost mod on the stack, so the game's code counts for the mod that called it. Our own code counts for us,
+ * whoever called it. Only for one thread.
  */
 final class ModTimes {
 	static final String WAITING = "(waiting)";
@@ -28,6 +29,11 @@ final class ModTimes {
 	/** @param share of all samples, from 0 to 1 */
 	record Share(String name, double share) {}
 
+	/** What the thread was doing at one moment, the innermost first. */
+	private record Look(long time, StackTraceElement[] stack) {}
+
+	/** The last seconds in full. */
+	private final ArrayDeque<Look> looks = new ArrayDeque<>();
 	private final ArrayDeque<Sample> samples = new ArrayDeque<>();
 	/** The mod per package, or an empty text. */
 	private final Map<String, String> packages = new HashMap<>();
@@ -36,17 +42,50 @@ final class ModTimes {
 	void look(Thread thread) {
 		StackTraceElement[] stack = thread.getStackTrace();
 		if (stack.length == 0) return;
+		looks.add(new Look(System.nanoTime(), stack));
+		if (looks.size() > KEPT) looks.remove();
 		samples.add(find(stack));
 		if (samples.size() > KEPT) samples.remove();
 	}
 
 	void clear() {
 		samples.clear();
+		looks.clear();
+	}
+
+	/** What was seen in a frame, as mod and calls, the most frequent first. */
+	List<Share> during(long begin, long end) {
+		Map<String, Integer> counts = new HashMap<>();
+		int all = 0;
+		for (Look look : looks) {
+			if (look.time - begin < 0 || look.time - end > 0) continue;
+			all++;
+			counts.merge(find(look.stack).mod + ": " + calls(look.stack), 1, Integer::sum);
+		}
+		return shares(counts, all);
+	}
+
+	/** The innermost calls, without those of Java itself except for the first. */
+	private static String calls(StackTraceElement[] stack) {
+		StringBuilder out = new StringBuilder(shortName(stack[0]));
+		int shown = 0;
+		for (int i = 1; i < stack.length && shown < 5; i++) {
+			String type = stack[i].getClassName();
+			if (type.startsWith("java.") || type.startsWith("jdk.") || type.startsWith("sun.")) continue;
+			out.append(" < ").append(shortName(stack[i]));
+			shown++;
+		}
+		return out.toString();
+	}
+
+	private static String shortName(StackTraceElement frame) {
+		String type = frame.getClassName();
+		return type.substring(type.lastIndexOf('.') + 1) + "." + frame.getMethodName();
 	}
 
 	private Sample find(StackTraceElement[] stack) {
-		boolean ours = false;
 		boolean game = false;
+		boolean ours = false;
 		String place = null;
 		for (StackTraceElement frame : stack) {
 			String type = frame.getClassName();
@@ -54,18 +93,20 @@ final class ModTimes {
 			if (type.endsWith("pyroclast.core.Commands") && method.equals("await") || type.endsWith("pyroclast.core.Swapchain") || method.equals("limitDisplayFPS")
 				|| type.equals("org.lwjgl.glfw.GLFW") && method.startsWith("glfwWait")) return new Sample(WAITING, type + "." + method);
 			if (type.startsWith("java.") || type.startsWith("jdk.") || type.startsWith("sun.") || type.startsWith("org.lwjgl.")) continue;
-			if (place == null) place = type + "." + method;
-			if (type.startsWith("io.github.fernsehheft.pyroclast.")) {
-				ours = true;
-				continue;
+			// Some of our code is in classes of the game.
+			boolean isOurs = type.startsWith("io.github.fernsehheft.pyroclast.") || method.contains("pyroclast$");
+			if (place == null) {
+				place = type + "." + method;
+				ours = isOurs;
 			}
+			if (isOurs) continue;
 			Matcher injected = INJECTED.matcher(method);
 			if (injected.matches()) {
 				String mod = injected.group(2);
 				// Code around a call of the game is not to blame for what the game does in there.
 				boolean around = game && (injected.group(1).startsWith("wrap") || injected.group(1).equals("redirect"));
-				if (!around && !isLibrary(mod)) return new Sample(name(mod), type + "." + method);
-				if (!mod.equals("pyroclast")) game = true;
+				if (!around && !isLibrary(mod)) return sample(ours, name(mod), type + "." + method, place);
+				game = true;
 				continue;
 			}
 			if (type.startsWith("net.minecraft.") || type.startsWith("com.mojang.")) {
@@ -73,9 +114,13 @@ final class ModTimes {
 				continue;
 			}
 			String mod = ofPackage(type);
-			if (!mod.isEmpty()) return new Sample(mod, type + "." + method);
+			if (!mod.isEmpty()) return sample(ours, mod, type + "." + method, place);
 		}
-		return new Sample(ours && !game ? OURS : GAME, place == null ? "?" : place);
+		return new Sample(ours ? OURS : GAME, place == null ? "?" : place);
+	}
+
+	private static Sample sample(boolean ours, String mod, String modPlace, String ourPlace) {
+		return ours ? new Sample(OURS, ourPlace + " for " + mod) : new Sample(mod, modPlace);
 	}
 
 	private String ofPackage(String type) {
@@ -117,8 +162,12 @@ final class ModTimes {
 	private List<Share> shares(java.util.function.Function<Sample, String> key) {
 		Map<String, Integer> counts = new HashMap<>();
 		for (Sample sample : samples) counts.merge(key.apply(sample), 1, Integer::sum);
+		return shares(counts, samples.size());
+	}
+
+	private static List<Share> shares(Map<String, Integer> counts, int all) {
 		List<Share> result = new ArrayList<>();
-		counts.forEach((name, count) -> result.add(new Share(name, (double) count / samples.size())));
+		counts.forEach((name, count) -> result.add(new Share(name, (double) count / all)));
 		result.sort(Comparator.comparingDouble(Share::share).reversed());
 		return result;
 	}

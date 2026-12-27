@@ -63,7 +63,7 @@ public final class DebugDisplay {
 	private static volatile Thread renderThread;
 	/** Columns are separated by tabs. */
 	private static volatile List<String> lines = List.of("Pyroclast " + VERSION, "Collecting values...");
-	private static final HelperTest TEST = new HelperTest();
+	private static final SwitchTest TEST = new SwitchTest();
 	private static volatile String event;
 
 	// Filled in by the render thread once a second.
@@ -105,11 +105,12 @@ public final class DebugDisplay {
 			setVisible(!visible);
 			return true;
 		}
-		if (key != GLFW.GLFW_KEY_J || minecraft.player == null) return false;
-		String now = "Helper Cores are " + (TEST.toggle(minecraft.player.position()) ? "on" : "off");
+		SwitchTest.Switch which = key == GLFW.GLFW_KEY_J ? SwitchTest.Switch.HELPER_CORES : key == GLFW.GLFW_KEY_U ? SwitchTest.Switch.WAITING_BLOCKS : null;
+		if (which == null || minecraft.player == null) return false;
+		String now = which.label + ": " + (TEST.toggle(which, minecraft.player.position()) ? "on" : "off");
 		minecraft.gui.setOverlayMessage(Component.literal(now), false);
 		event = now;
-		LOGGER.info("{} (F3+J)", now);
+		LOGGER.info("{} ({})", now, which.keys);
 		return true;
 	}
 
@@ -233,7 +234,9 @@ public final class DebugDisplay {
 			1000 / average, 1000 / slowAverage, 1000 / slowest[0].total));
 		out.add(String.format(Locale.ROOT, "Limited by: %s", limit(frames, average)));
 		out.add(String.format(Locale.ROOT, "Graphics card busy: %s ms of %s ms per frame", ms(gpu), ms(average)));
-		out.add(stutters(frames, average, now));
+		out.add(String.format(Locale.ROOT, "Render thread had a core: %.0f of %.0f ms, slowest: %.0f of %.0f", average(frames, frame -> frame.worked), average,
+			average(slow, frame -> frame.worked), slowAverage));
+		out.add(stutters(frames, average));
 
 		out.add("#ms per frame, last 10 s\taverage\tslowest 1 %");
 		out.add("Whole frame\t" + ms(average) + "\t" + ms(slowAverage));
@@ -256,15 +259,17 @@ public final class DebugDisplay {
 		out.add("#Helper Cores: " + (Shortcut.HELPER_CORES.isEnabled() ? "on" : "off") + ", helpers: " + DataFetcher.helpers());
 		out.add("Tick: " + helpers[0]);
 		out.add("Waited: " + helpers[1]);
-		out.addAll(Arrays.asList(TEST.text()));
 
 		DistantMachines.Counts blocks = DistantMachines.counts();
-		double ticks = Math.max(1, Arrays.stream(frames).filter(frame -> frame.ticked).count());
+		double ticks = Math.max(1, Arrays.stream(frames).mapToInt(frame -> frame.ticks).sum());
 		double blockTime = average(frames, frame -> frame.parts[Part.BLOCK_TICKS.ordinal()] + frame.parts[Part.WAITING_BLOCKS.ordinal()]) * frames.length / ticks;
-		out.add("#Working blocks: " + blocks.all() + ", " + ms(blockTime) + " ms per tick");
+		out.add("#Working blocks: " + blocks.all() + (DistantMachines.enabled ? "" : " (none may wait)") + ", " + ms(blockTime) + " ms per tick");
 		out.add(blocks.waiting() + " wait, " + blocks.close() + " close, " + blocks.tied() + " may not wait");
+		out.addAll(Arrays.asList(TEST.text()));
 		Frame last = frames[frames.length - 1];
 		out.add("Drawn one by one: " + last.blockEntities + " (" + last.farBlockEntities + " far), draws: " + last.draws);
+
+		out.add(String.format(Locale.ROOT, "Read from upload memory: %.1f KB per frame", average(frames, frame -> frame.uploadReads) / 1024));
 
 		memory(out, now);
 		out.add(scene);
@@ -285,13 +290,16 @@ public final class DebugDisplay {
 		return "processor";
 	}
 
+	private static boolean isStutter(Frame frame, double average) {
+		return frame.total >= Math.max(average * 2.5, average + 10);
+	}
+
 	/** Frames that took much longer than usual, and what the last of them did. */
-	private static String stutters(Frame[] frames, double average, long now) {
-		double tooLong = Math.max(average * 2.5, average + 10);
+	private static String stutters(Frame[] frames, double average) {
 		int count = 0;
 		Frame last = null;
 		for (Frame frame : frames) {
-			if (frame.total < tooLong) continue;
+			if (!isStutter(frame, average)) continue;
 			count++;
 			last = frame;
 		}
@@ -324,8 +332,28 @@ public final class DebugDisplay {
 			collectionMillis = millis;
 		}
 		if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean system) {
-			out.add(String.format(Locale.ROOT, "Processor: game %.0f %%, PC %.0f %%, free RAM %s", Math.max(0, system.getProcessCpuLoad()) * 100, Math.max(0, system.getCpuLoad()) * 100,
+			out.add(String.format(Locale.ROOT, "Processor: game %.0f %%, PC %.0f %%, free RAM %s", Math.max(0, system.getProcessCpuLoad()) * 100, SystemLoad.percent(system),
 				mb(system.getFreeMemorySize())));
+		}
+	}
+
+	/** The slowest stutters since the last time, with everything that is known about them. */
+	private static void describeStutters(StringBuilder out) {
+		Frame[] frames = FrameParts.since(System.nanoTime() - WINDOW);
+		double average = average(frames, frame -> frame.total);
+		List<Frame> stutters = Arrays.stream(frames).filter(frame -> isStutter(frame, average)).sorted(Comparator.comparingDouble((Frame frame) -> frame.total).reversed()).limit(5).toList();
+		if (stutters.isEmpty()) return;
+		out.append("Slowest stutters of the last 10 s:\n");
+		for (Frame frame : stutters) {
+			out.append(String.format(Locale.ROOT, "  %.0f ms, %.1f s ago; had a core %.0f ms, memory clean-up %d ms, %.1f MB of new objects, %d ticks, graphics card %.1f ms%n    ", frame.total,
+				(System.nanoTime() - frame.end) / 1e9, frame.worked, frame.cleanUp, frame.allocated / 1048576.0, frame.ticks, frame.gpu));
+			for (Part part : FrameParts.PARTS) {
+				float millis = frame.parts[part.ordinal()];
+				if (millis >= 1) out.append(String.format(Locale.ROOT, "%s %.0f; ", part.label, millis));
+			}
+			out.append('\n');
+			List<ModTimes.Share> seen = mods.during(frame.end - (long) (frame.total * 1e6), frame.end);
+			for (ModTimes.Share share : seen.subList(0, Math.min(8, seen.size()))) out.append(String.format(Locale.ROOT, "    %3.0f %%  %s%n", share.share() * 100, share.name()));
 		}
 	}
 
@@ -341,11 +369,13 @@ public final class DebugDisplay {
 		}
 		out.append("Switches:");
 		for (Shortcut shortcut : Shortcut.values()) out.append(' ').append(shortcut).append('=').append(shortcut.isEnabled());
+		out.append(" waiting blocks=").append(DistantMachines.enabled);
 		out.append("\nMemory in MB:");
 		memory.forEach((name, bytes) -> out.append(' ').append(name).append(' ').append(bytes >> 20).append(','));
 		out.append("\nMost seen in the code, of ").append(mods.size()).append(":\n");
 		List<ModTimes.Share> places = mods.places();
 		for (ModTimes.Share place : places.subList(0, Math.min(25, places.size()))) out.append(String.format(Locale.ROOT, "%5.1f %%  %s%n", place.share() * 100, place.name()));
+		describeStutters(out);
 		out.append('\n');
 		try (Writer writer = Files.newBufferedWriter(file, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
 			writer.write(out.toString());

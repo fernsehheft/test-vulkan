@@ -1,6 +1,7 @@
 package io.github.fernsehheft.pyroclast.mc1201.debug;
 
 import io.github.fernsehheft.pyroclast.core.GpuWait;
+import io.github.fernsehheft.pyroclast.core.UploadReads;
 import io.github.fernsehheft.pyroclast.core.gl.FrameTimer;
 import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import java.util.Arrays;
@@ -43,7 +44,14 @@ public final class FrameParts {
 		int draws;
 		int blockEntities;
 		int farBlockEntities;
-		boolean ticked;
+		int ticks;
+		long uploadReads;
+		/** How long the render thread had a core. Windows only counts it in steps of about 16 ms. */
+		float worked;
+		/** The part of the frame in which Java stopped everything to clean up memory. */
+		int cleanUp;
+		/** Bytes of new objects made by the render thread. */
+		long allocated;
 	}
 
 	static final Part[] PARTS = Part.values();
@@ -61,6 +69,11 @@ public final class FrameParts {
 	private static long waited;
 	private static long frameStart;
 	private static int draws;
+	private static int ticks;
+	private static long uploadReads;
+	private static long worked;
+	private static long cleanUp;
+	private static long allocated;
 	private static int blockEntities;
 	private static int farBlockEntities;
 	private static Vec3 camera = Vec3.ZERO;
@@ -75,6 +88,7 @@ public final class FrameParts {
 
 	public static void push(Part part) {
 		if (!on || depth == stack.length) return;
+		if (part == Part.BLOCK_TICKS) ticks++;
 		stack[depth++] = current;
 		change(part);
 	}
@@ -121,7 +135,11 @@ public final class FrameParts {
 			frame.draws = VkGl.draws() - draws;
 			frame.blockEntities = blockEntities;
 			frame.farBlockEntities = farBlockEntities;
-			frame.ticked = nanos[Part.BLOCK_TICKS.ordinal()] > 0;
+			frame.ticks = ticks;
+			frame.uploadReads = UploadReads.bytes() - uploadReads;
+			frame.worked = (JavaWork.threadNanos() - worked) / 1e6F;
+			frame.cleanUp = (int) (JavaWork.cleanUpMillis() - cleanUp);
+			frame.allocated = JavaWork.threadBytes() - allocated;
 			count++;
 			DebugDisplay.frameEnded(frame);
 		}
@@ -131,7 +149,11 @@ public final class FrameParts {
 		frameStart = last = now;
 		waited = GpuWait.nanos();
 		draws = VkGl.draws();
-		blockEntities = farBlockEntities = 0;
+		uploadReads = UploadReads.bytes();
+		worked = JavaWork.threadNanos();
+		cleanUp = JavaWork.cleanUpMillis();
+		allocated = JavaWork.threadBytes();
+		blockEntities = farBlockEntities = ticks = 0;
 		camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
 	}
 

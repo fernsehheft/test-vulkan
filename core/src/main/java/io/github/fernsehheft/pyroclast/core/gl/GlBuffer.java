@@ -3,6 +3,7 @@ package io.github.fernsehheft.pyroclast.core.gl;
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK13.*;
 
+import io.github.fernsehheft.pyroclast.core.UploadReads;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -143,6 +144,7 @@ public final class GlBuffer {
 		long[] copies = new long[buffers.size()];
 		for (int i = 0; i < copies.length; i++) {
 			GlBuffer b = buffers.get(i);
+			UploadReads.add(b.streamLength);
 			memCopy(b.streamAddress, copies[i] = nmemAllocChecked(b.streamLength), b.streamLength);
 		}
 		return () -> {
@@ -192,8 +194,10 @@ public final class GlBuffer {
 		if (host == NULL && size > 0) {
 			checkStreamed();
 			host = nmemCallocChecked(1, size);
-			if (streamMemory != null) memCopy(streamAddress, host, streamLength);
-			else if (!undefined && buffer != 0) download();
+			if (streamMemory != null) {
+				UploadReads.add(streamLength);
+				memCopy(streamAddress, host, streamLength);
+			} else if (!undefined && buffer != 0) download();
 		}
 		keepHost = true;
 		return host;
