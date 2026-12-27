@@ -34,6 +34,8 @@ import net.minecraft.sounds.SoundEvents;
 public final class VideoScreen extends Screen implements SettingsMenu.Host {
     private final Screen parent;
     private final SettingsMenu menu;
+    /** Read from the disk when the screen opens, because the menu asks for the active pack in every frame. */
+    private List<String> packs = List.of();
     private GameSetting<Boolean> transparency;
     private GameSetting<GraphicsPreset> preset;
 
@@ -103,12 +105,18 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                         () -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on).withDefault(true),
                 Shortcut.FAST_MODELS.setting(),
                 Shortcut.FAST_PARTICLES.setting());
-        menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
+        menu.link("Shader Packs", this::activePack, () -> mc.setScreen(new ShaderScreen(this)));
     }
 
-    private static String activePack() {
+    /** Also called when the player comes back from the shader packs. */
+    @Override
+    protected void init() {
+        packs = Shaders.library().names();
+    }
+
+    private String activePack() {
         PackLibrary library = Shaders.library();
-        return library.isEnabled() && library.names().contains(library.selected()) ? library.selected() : "";
+        return library.isEnabled() && packs.contains(library.selected()) ? library.selected() : "";
     }
 
     /** Asks before improved transparency is switched on, if the game knows of problems with the graphics card. */
