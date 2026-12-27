@@ -7,7 +7,8 @@ and add a section here.
 ## 0.6.2
 
 - 1.20.1: Fixed that the game took more and more memory outside of Java's limit where
-  there is a lot to draw. Versions 0.6.0 and 0.6.1 have this fault, so please update.
+  many different translucent things are in view, such as beacons under stained glass,
+  slimes and allays. Versions 0.6.0 and 0.6.1 have this fault.
 - 1.20.1: Higher frame rate where there are many shadows, texts, beacon beams and other
   translucent parts. Those that look alike are drawn together, for the game and for all
   mods that draw in the usual way.
@@ -27,9 +28,10 @@ and 76 FPS. Not measured: OpenGL with Sodium, places without Create, and how muc
 
 **Memory:** tested for 10 minutes without a graphics card, in a scene with 287 beacons
 and 300 slimes and allays. 0.6.1 kept 1,223 MB for drawing and was still growing, this
-version stayed at 50 MB. In a scene with few translucent parts there was no difference
-(46 and 50 MB). One player's game with 0.6.1 took 17.7 GB with a limit of 8 GB for Java.
-That much was not reproduced, so it is not certain that this was the only cause.
+version stayed at 50 MB. Elsewhere there is nothing to gain: 46 and 50 MB with few
+translucent parts, 9 and 4 MB among machines of Create, where the whole game did not
+get smaller either. One player's game with 0.6.1 took 17.7 GB with a limit of 8 GB for
+Java. The cause of that is still open, and this version may not solve it.
 
 **Tested:** five groups of mods with their own blocks and creatures played through
 without a crash, among them Create, Supplementaries, Naturalist, Cobblemon and Entity
