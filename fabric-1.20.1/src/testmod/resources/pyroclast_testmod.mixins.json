@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "io.github.fernsehheft.pyroclast.testmod.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["MinecraftMixin"],
+  "client": ["KeyMappingAccessor", "MinecraftMixin"],
   "injectors": { "defaultRequire": 1 }
 }

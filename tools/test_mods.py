@@ -1,15 +1,18 @@
-"""Plays through the mod tour of the 1.21.11 harness together with published mods.
+"""Plays through the mod tour of the test mod together with published mods.
 
 Every group runs twice, with Pyroclast and with the original renderer, so that a
 problem of a mod itself can be told apart from one of ours. Mods come from
 Modrinth and are only used for the test. Meant for CI: the game opens a window.
 
-First: ./gradlew :fabric-1.21.11:build :fabric-1.21.11:harnessJar :fabric-1.21.11:writeLaunchArgs
-Usage: python tools/test_mods.py GROUP [slug...]   (slugs replace the list in mods-1.21.11.txt)
-Output: fabric-1.21.11/run-mods/GROUP/, exit code 1 if only Pyroclast has a problem
+First, for 1.21.11: ./gradlew :fabric-1.21.11:build :fabric-1.21.11:harnessJar :fabric-1.21.11:writeLaunchArgs
+       for 1.20.1: ./gradlew :fabric-1.20.1:build :fabric-1.20.1:remapTestmodJar :fabric-1.20.1:writeTestClientArgs
+Usage: python tools/test_mods.py VERSION GROUP [slug...]   (slugs replace the list in mods-VERSION.txt)
+       GAME_JAVA is the Java that runs the game, if it is not the one on the path.
+Output: fabric-VERSION/run-mods/GROUP/, exit code 1 if only Pyroclast has a problem
 """
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -18,11 +21,21 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-import run_release_1211 as release
-
-GAME = "1.21.11"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+GAME = sys.argv[1]
+if GAME == "1.21.11":
+    import run_release_1211 as release
+    TEST_MOD = "build/harness/*harness.jar"
+    TOUR = ["-Dharness.mode=mods", "-Dharness.output=out"]
+    VALIDATION = "-Dpyroclast.validation=true"
+else:
+    sys.path.insert(0, str(ROOT / "fabric-1.20.1" / "tools"))
+    import run_release as release
+    TEST_MOD = "build/testmod/*-testmod.jar"
+    TOUR = ["-Dtestmod.tour=true", "-Dtestmod.seconds=0", "-Dtestmod.out=out"]
+    VALIDATION = "-Dpyroclast.debug=true"
 API = "https://api.modrinth.com/v2/"
-REFUSED = {"sodium", "iris", "canvas", "nvidium", "vulkanmod"}
+REFUSED = {"sodium", "iris", "embeddium", "canvas", "nvidium", "vulkanmod"}
 
 
 def get(url):
@@ -70,12 +83,12 @@ def resolve(slugs):
 
 
 def play(run, jars, java_options):
-    release.prepare(run, jars, ["-Xmx4G", "-Dharness.mode=mods", "-Dharness.output=out", *java_options])
+    release.prepare(run, jars, ["-Xmx4G", *TOUR, *java_options])
     options = (run / "options.txt").read_text()
     (run / "options.txt").write_text(re.sub(r"(?m)^renderDistance:.*", "renderDistance:5", options))
     with open(run / "game.log", "wb") as log:
         try:
-            code = subprocess.run(["java", "@java.args"], cwd=run, stdout=log, stderr=subprocess.STDOUT, timeout=840).returncode
+            code = subprocess.run([os.environ.get("GAME_JAVA") or "java", "@java.args"], cwd=run, stdout=log, stderr=subprocess.STDOUT, timeout=840).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
     log = (run / "game.log").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -85,14 +98,14 @@ def play(run, jars, java_options):
         "last": tour[-1].split("Tour: ")[1] if tour else "start",
         "errors": sorted({re.sub(r"^\[[^]]*\] ", "", line)[:260] for line in log
                           if re.search(r"/(ERROR|FATAL)\]|^Caused by|^\S+(Exception|Error)\b|VUID-|SYNC-HAZARD|A mod |not supported", line)}),
-        "ours": [line.strip() for line in log if re.search(r"at .*fernsehheft\.pyroclast\.(?!harness)", line)][:20],
+        "ours": [line.strip() for line in log if re.search(r"at .*fernsehheft\.pyroclast\.(?!harness|testmod)", line)][:20],
     }
 
 
 def main():
-    group, slugs = sys.argv[1], sys.argv[2:]
+    group, slugs = sys.argv[2], sys.argv[3:]
     if not slugs:
-        lines = (release.ROOT / "tools" / "mods-1.21.11.txt").read_text().splitlines()
+        lines = (ROOT / "tools" / f"mods-{GAME}.txt").read_text().splitlines()
         slugs = next(line.split(":")[1].split() for line in lines if line.startswith(group + ":"))
     base = release.MODULE / "run-mods" / group
     downloads = base / "downloads"
@@ -107,9 +120,9 @@ def main():
         jars[-1].write_bytes(data)
     print("Mods:", ", ".join(sorted(f["filename"] for f in files.values())))
     print("Left out:", skipped)
-    harness = next((release.MODULE / "build" / "harness").glob("*harness.jar"))
+    harness = next(release.MODULE.glob(TEST_MOD))
     original = play(base / "opengl", [harness, *jars], [])
-    ours = play(base / "vulkan", [harness, release.release_jar(), *jars], ["-Dpyroclast.validation=true"])
+    ours = play(base / "vulkan", [harness, release.release_jar(), *jars], [VALIDATION])
     for name, result in (("OpenGL", original), ("Pyroclast", ours)):
         print(f"{name}: {'finished' if result['finished'] else 'STOPPED at ' + result['last']}, exit code {result['exit']}")
     new = [e for e in ours["errors"] if e not in original["errors"]]

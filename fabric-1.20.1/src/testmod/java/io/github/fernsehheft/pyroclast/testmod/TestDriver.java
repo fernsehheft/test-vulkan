@@ -41,6 +41,7 @@ import org.slf4j.LoggerFactory;
  * {@code testmod.seconds} the length of each measurement, 0 to skip it.
  * With {@code testmod.commands}, a file with one command per line, the script is a short one for large modpacks:
  * a flat world, the scene made by the commands, and none of the scenes that need much new terrain.
+ * With {@code testmod.tour=true} it is the tour of {@link ModTour}, also in a flat world.
  */
 public final class TestDriver {
 	private static final Logger LOGGER = LoggerFactory.getLogger("testmod");
@@ -49,7 +50,10 @@ public final class TestDriver {
 	private static final String COMMANDS = System.getProperty("testmod.commands");
 	private static final int LOADING_TIMEOUT = 20 * 90;
 
-	private interface Step {
+	/** Visits the menus, settings and keys of other mods instead of the usual scenes. */
+	private static final boolean TOUR = Boolean.getBoolean("testmod.tour");
+
+	interface Step {
 		/** Called every tick until it returns true. */
 		boolean run(Minecraft mc, int ticks) throws IOException;
 	}
@@ -62,6 +66,7 @@ public final class TestDriver {
 	/** Where to save the next presented image, or null. */
 	public static Path presented;
 
+	private static int presentedFrames;
 	private static boolean measuring;
 	private static boolean turning;
 	private static long[] frames = new long[1 << 16];
@@ -85,12 +90,16 @@ public final class TestDriver {
 			mc.createWorldOpenFlows().createFreshLevel("test-" + System.currentTimeMillis(),
 				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
 					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
-				new WorldOptions(20240607L, true, false), COMMANDS == null ? WorldPresets::createNormalWorldDimensions
+				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR ? WorldPresets::createNormalWorldDimensions
 					: registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 			return true;
 		});
-		STEPS.add((mc, t) -> mc.level != null && mc.player != null && mc.screen == null);
-		if (COMMANDS == null) landscape();
+		STEPS.add((mc, t) -> {
+			// Some mods greet the player with a screen of their own.
+			if (TOUR && mc.level != null && t > 200) mc.setScreen(null);
+			return mc.level != null && mc.player != null && mc.screen == null;
+		});
+		if (COMMANDS == null && !TOUR) landscape();
 		commands("time set 6000", "gamemode creative @s", "fill -8 150 -8 8 150 8 minecraft:grass_block",
 			"fill -4 151 6 4 154 6 minecraft:glass", "setblock -3 151 4 minecraft:chest", "setblock -1 151 4 minecraft:campfire",
 			"setblock 1 151 4 minecraft:enchanting_table", "setblock 3 151 4 minecraft:oak_sign{front_text:{messages:['\"Vulkan\"','\"Test\"','\"\"','\"\"']}}",
@@ -104,7 +113,11 @@ public final class TestDriver {
 		terrain();
 		shot("entities");
 		measure("entities");
-		if (COMMANDS == null) vanilla();
+		if (TOUR) STEPS.add((mc, t) -> {
+			ModTour.plan(mc);
+			return true;
+		});
+		else if (COMMANDS == null) vanilla();
 		else mods();
 	}
 
@@ -294,7 +307,7 @@ public final class TestDriver {
 		wait(5);
 	}
 
-	private static void shot(String name) {
+	static void shot(String name) {
 		STEPS.add((mc, t) -> {
 			try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
 				Files.createDirectories(OUT);
@@ -305,7 +318,7 @@ public final class TestDriver {
 		});
 	}
 
-	private static void commands(String... commands) {
+	static void commands(String... commands) {
 		STEPS.add((mc, t) -> {
 			MinecraftServer server = mc.getSingleplayerServer();
 			var player = server.getPlayerList().getPlayers().get(0);
@@ -317,6 +330,19 @@ public final class TestDriver {
 			return true;
 		});
 		wait(20);
+	}
+
+	static void step(Step step) {
+		STEPS.add(step);
+	}
+
+	/** Also waits for a few frames, because a software renderer needs several ticks for one. */
+	static void waitFrames(int count) {
+		int[] start = new int[1];
+		STEPS.add((mc, t) -> {
+			if (t == 0) start[0] = presentedFrames;
+			return t >= count && presentedFrames >= start[0] + 3;
+		});
 	}
 
 	private static void wait(int count) {
@@ -368,6 +394,7 @@ public final class TestDriver {
 	}
 
 	public static void frame() {
+		presentedFrames++;
 		if (!measuring) return;
 		long now = System.nanoTime();
 		if (lastFrame != 0) {
