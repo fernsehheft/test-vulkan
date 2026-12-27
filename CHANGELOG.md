@@ -4,6 +4,43 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.2
+
+- 1.20.1: Fixed that the game took more and more memory outside of Java's limit where
+  there is a lot to draw. Versions 0.6.0 and 0.6.1 have this fault, so please update.
+- 1.20.1: Higher frame rate where there are many shadows, texts, beacon beams and other
+  translucent parts. Those that look alike are drawn together, for the game and for all
+  mods that draw in the usual way.
+- 1.21.11: No changes.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** in a copy of a large modpack, 1920x1061, render distance 8, Ryzen 5 5600G
+and RTX 3060, on a platform full of machines and belts of Create. Four rounds of 5
+seconds each: 120, 128, 124 and 100 FPS when drawing as in 0.6.0, 179, 196, 199 and
+153 FPS as in this version. The same place with OpenGL and without Sodium: 74, 72, 76
+and 76 FPS. Not measured: OpenGL with Sodium, places without Create, and how much
+0.6.2 gains over 0.6.1.
+
+**Memory:** tested for 10 minutes without a graphics card, in a scene with 287 beacons
+and 300 slimes and allays. 0.6.1 kept 1,223 MB for drawing and was still growing, this
+version stayed at 50 MB. In a scene with few translucent parts there was no difference
+(46 and 50 MB). One player's game with 0.6.1 took 17.7 GB with a limit of 8 GB for Java.
+That much was not reproduced, so it is not certain that this was the only cause.
+
+**Tested:** five groups of mods with their own blocks and creatures played through
+without a crash, among them Create, Supplementaries, Naturalist, Cobblemon and Entity
+Model Features, without a graphics card. For two of them, some pictures were compared
+with OpenGL.
+Not tested: the finished file on a real graphics card, the video settings screen in this
+version, other graphics cards than the one above, multiplayer, shader packs with this
+version, and 1.21.11, which was only built.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.6.1
 
 - 1.20.1: Higher frame rate near machines of mods such as Create. Items on belts,
