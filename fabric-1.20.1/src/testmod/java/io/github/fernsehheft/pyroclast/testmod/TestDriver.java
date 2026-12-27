@@ -122,18 +122,7 @@ public final class TestDriver {
 		});
 		wait(10);
 		shot("inventory");
-		STEPS.add((mc, t) -> {
-			mc.setScreen(null);
-			OpenGlMod.active = true;
-			return true;
-		});
-		// A software renderer needs several ticks for a frame.
-		STEPS.add((mc, t) -> OpenGlMod.frames >= 3);
-		shot("opengl-mod");
-		STEPS.add((mc, t) -> {
-			OpenGlMod.active = false;
-			return true;
-		});
+		openGlMod();
 		STEPS.add((mc, t) -> {
 			mc.setScreen(null);
 			mc.options.graphicsMode().set(GraphicsStatus.FABULOUS);
@@ -170,8 +159,24 @@ public final class TestDriver {
 		shot("night-from-above");
 	}
 
+	private static void openGlMod() {
+		STEPS.add((mc, t) -> {
+			mc.setScreen(null);
+			OpenGlMod.active = true;
+			return true;
+		});
+		// A software renderer needs several ticks for a frame.
+		STEPS.add((mc, t) -> OpenGlMod.frames >= 3);
+		shot("opengl-mod");
+		STEPS.add((mc, t) -> {
+			OpenGlMod.active = false;
+			return true;
+		});
+	}
+
 	/** Blocks, items and creatures of other mods. */
 	private static void mods() {
+		openGlMod();
 		try {
 			commands(Files.readAllLines(Path.of(COMMANDS)).toArray(String[]::new));
 		} catch (IOException e) {

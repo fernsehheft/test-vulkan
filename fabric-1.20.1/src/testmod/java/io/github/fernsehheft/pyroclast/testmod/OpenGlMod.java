@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.opengl.ARBInstancedArrays;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryStack;
@@ -361,7 +362,9 @@ public final class OpenGlMod {
 			glBufferData(GL_ARRAY_BUFFER, stack.floats(0, 0, 1.2f, 0.3f, 2.4f, 0, 3.6f, 0.3f), GL_STATIC_DRAW);
 			int shift = glGetAttribLocation(program, "Shift");
 			attribute("Shift", 2, GL_FLOAT, false, 8, 0);
-			glVertexAttribDivisor(shift, 1);
+			// The original renderer's OpenGL 3.2 only has this as an extension.
+			if (FabricLoader.getInstance().isModLoaded("pyroclast")) glVertexAttribDivisor(shift, 1);
+			else ARBInstancedArrays.glVertexAttribDivisorARB(shift, 1);
 			glDisableVertexAttribArray(shift);
 			bytes = glGenBuffers();
 			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, bytes);
