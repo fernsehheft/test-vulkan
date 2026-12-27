@@ -7,6 +7,7 @@ Modrinth and are only used for the test. Meant for CI: the game opens a window.
 First, for 1.21.11: ./gradlew :fabric-1.21.11:build :fabric-1.21.11:harnessJar :fabric-1.21.11:writeLaunchArgs
        for 1.20.1: ./gradlew :fabric-1.20.1:build :fabric-1.20.1:remapTestmodJar :fabric-1.20.1:writeTestClientArgs
 Usage: python tools/test_mods.py VERSION GROUP [slug...]   (slugs replace the list in mods-VERSION.txt)
+       --quick leaves out the original renderer if Pyroclast gets through without a stack trace of its own.
        GAME_JAVA is the Java that runs the game, if it is not the one on the path.
 Output: fabric-VERSION/run-mods/GROUP/, exit code 1 if only Pyroclast has a problem
 """
@@ -86,11 +87,17 @@ def play(run, jars, java_options):
     release.prepare(run, jars, ["-Xmx4G", *TOUR, *java_options])
     options = (run / "options.txt").read_text()
     (run / "options.txt").write_text(re.sub(r"(?m)^renderDistance:.*", "renderDistance:5", options))
-    with open(run / "game.log", "wb") as log:
-        try:
-            code = subprocess.run([os.environ.get("GAME_JAVA") or "java", "@java.args"], cwd=run, stdout=log, stderr=subprocess.STDOUT, timeout=840).returncode
-        except subprocess.TimeoutExpired:
-            code = "timeout"
+    game = [os.environ.get("GAME_JAVA") or "java", "@java.args"]
+    if os.name == "nt":
+        # On a desktop of its own, so that no window comes up in front of someone.
+        code = subprocess.run([sys.executable, str(ROOT / "tools" / "hidden_run.py"), "--timeout", "840", "--log", str(run / "game.log"),
+                               "--cwd", str(run), "--", *game]).returncode
+    else:
+        with open(run / "game.log", "wb") as log:
+            try:
+                code = subprocess.run(game, cwd=run, stdout=log, stderr=subprocess.STDOUT, timeout=840).returncode
+            except subprocess.TimeoutExpired:
+                code = "timeout"
     log = (run / "game.log").read_text(encoding="utf-8", errors="replace").splitlines()
     tour = [line for line in log if "Tour: " in line]
     return {
@@ -103,7 +110,8 @@ def play(run, jars, java_options):
 
 
 def main():
-    group, slugs = sys.argv[2], sys.argv[3:]
+    quick = "--quick" in sys.argv
+    group, *slugs = [a for a in sys.argv[2:] if a != "--quick"]
     if not slugs:
         lines = (ROOT / "tools" / f"mods-{GAME}.txt").read_text().splitlines()
         slugs = next(line.split(":")[1].split() for line in lines if line.startswith(group + ":"))
@@ -120,9 +128,12 @@ def main():
         jars[-1].write_bytes(data)
     print("Mods:", ", ".join(sorted(f["filename"] for f in files.values())))
     print("Left out:", skipped)
-    harness = next(release.MODULE.glob(TEST_MOD))
-    original = play(base / "opengl", [harness, *jars], [])
+    harness = max(release.MODULE.glob(TEST_MOD), key=lambda jar: jar.stat().st_mtime)
     ours = play(base / "vulkan", [harness, release.release_jar(), *jars], [VALIDATION])
+    if quick and ours["finished"] and not ours["ours"]:
+        original = {"finished": False, "exit": "not run", "last": "nothing, because Pyroclast had no problem", "errors": []}
+    else:
+        original = play(base / "opengl", [harness, *jars], [])
     for name, result in (("OpenGL", original), ("Pyroclast", ours)):
         print(f"{name}: {'finished' if result['finished'] else 'STOPPED at ' + result['last']}, exit code {result['exit']}")
     new = [e for e in ours["errors"] if e not in original["errors"]]
