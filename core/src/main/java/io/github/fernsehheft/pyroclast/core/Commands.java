@@ -25,6 +25,9 @@ public final class Commands implements AutoCloseable {
             | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
             | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
+    /** After so many submissions, memory that none of them needed is given back. */
+    private static final int TRIM_INTERVAL = 256;
+
     /** CPU-writable memory that stays valid until the current submission has finished on the GPU. */
     public record Transient(VulkanBuffer buffer, long offset, long address) {}
 
@@ -56,10 +59,16 @@ public final class Commands implements AutoCloseable {
         void recycle() {
             for (Runnable r : retired) r.run();
             retired.clear();
+            mostChunks = Math.max(mostChunks, Math.min(chunk + 1, chunks.size()));
             chunk = 0;
             chunkOffset = 0;
             uploadStarted = false;
             vkResetCommandPool(ctx.device, pool, 0);
+        }
+
+        /** Only for batches that the GPU is done with. */
+        void trim(int keep) {
+            while (chunks.size() > keep) chunks.remove(chunks.size() - 1).destroy();
         }
 
         void destroy() {
@@ -76,6 +85,9 @@ public final class Commands implements AutoCloseable {
     private Batch current;
     private long nextSerial = 1;
     private long completed;
+    /** The most chunks a submission needed since the last trim. */
+    private int mostChunks;
+    private int untilTrim = TRIM_INTERVAL;
 
     public Commands(VulkanContext ctx) {
         this.ctx = ctx;
@@ -238,6 +250,11 @@ public final class Commands implements AutoCloseable {
             Batch done = pending.poll();
             done.recycle();
             free.push(done);
+            if (--untilTrim > 0) continue;
+            // Loading a world or a shader pack needs far more than a normal frame.
+            for (Batch batch : free) batch.trim(mostChunks);
+            untilTrim = TRIM_INTERVAL;
+            mostChunks = 0;
         }
     }
 
