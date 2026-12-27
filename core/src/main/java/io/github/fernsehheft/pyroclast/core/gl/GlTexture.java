@@ -113,8 +113,7 @@ public final class GlTexture {
 
 	/** @param bias is added to the mip level */
 	long sampler(float bias) {
-		if (bias == 0) return sampler();
-		return Samplers.get(minFilter, magFilter, wrapS, wrapT, Math.max(0, minLod), Math.min(maxLod, maxLevel), lodBias + bias);
+		return sampling.sampler(maxLevel, bias);
 	}
 
 	void allocate(int level, int internalFormat, int width, int height) {

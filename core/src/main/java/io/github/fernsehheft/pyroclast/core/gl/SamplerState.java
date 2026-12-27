@@ -51,9 +51,14 @@ final class SamplerState {
 	/** @param maxLevel the last level of the texture it is used with */
 	long sampler(int maxLevel) {
 		if (sampler == 0 || samplerLevels != maxLevel) {
-			sampler = Samplers.get(minFilter, magFilter, wrapS, wrapT, Math.max(0, minLod), Math.min(maxLod, maxLevel), lodBias);
+			sampler = sampler(maxLevel, 0);
 			samplerLevels = maxLevel;
 		}
 		return sampler;
+	}
+
+	/** @param bias is added to the mip level */
+	long sampler(int maxLevel, float bias) {
+		return Samplers.get(minFilter, magFilter, wrapS, wrapT, Math.max(0, minLod), Math.min(maxLod, maxLevel), lodBias + bias);
 	}
 }

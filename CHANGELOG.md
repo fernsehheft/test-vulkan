@@ -4,6 +4,40 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.5.0
+
+- Upscaling for shader packs: the pack draws fewer pixels, and AMD FSR 1 enlarges
+  the picture. Menus, hotbar and texts stay sharp. There are four levels, and it
+  is off at first. Choose it in Video Settings, Quality, or on the screen with the
+  shader packs.
+- 1.20.1: Shader packs need less processor time, because the terrain for the shadow
+  map is chosen again only when something changes. 1.21.11 got the same change.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** with Complementary Unbound on a Ryzen 5 5600G and an RTX 3060, with
+other programs running, 4 to 8 seconds per value:
+
+| FPS | Off | Ultra Quality | Quality | Balanced | Performance |
+| --- | --- | --- | --- | --- | --- |
+| 1.21.11, 1280x720, distance 16 | 202 | 238 | 260 | 277 | 296 |
+| 1.20.1, 1920x1061, distance 12, landscape | 120 | 145 | 165 | 177 | 193 |
+| 1.20.1, the same, near animals | 153 | 180 | 198 | 202 | 196 |
+
+The values for 1.20.1 are from just before the changes of 0.4.1 were merged. A run
+with this version gave the same for the landscape with Quality to Performance, but
+was slowed down for a while in between, and showed no gain near the animals.
+
+**Tested** on the same computer only: pictures of all levels in both versions with
+that pack. Not tested with upscaling: other packs, and other graphics cards.
+
+**Known limits:** Upscaling helps only if the graphics card is what limits the FPS.
+Fine details such as leaves get softer, most of all with Performance. For the rest,
+see 0.3.0.
+
 ## 0.4.1
 
 - 1.20.1: Higher frame rate, above all when flying or looking around with many
