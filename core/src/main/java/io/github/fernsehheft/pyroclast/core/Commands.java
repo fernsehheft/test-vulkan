@@ -120,6 +120,16 @@ public final class Commands implements AutoCloseable {
         current = free.isEmpty() ? new Batch() : free.pop();
         current.serial = nextSerial++;
         start(current.cmd);
+        MemoryLog.tick(ctx, this::uploadBytes);
+    }
+
+    private long uploadBytes() {
+        long bytes = 0;
+        for (VulkanBuffer chunk : current.chunks) bytes += chunk.size;
+        for (Batch batch : free) for (VulkanBuffer chunk : batch.chunks) bytes += chunk.size;
+        for (Batch batch : pending) for (VulkanBuffer chunk : batch.chunks) bytes += chunk.size;
+        for (Dying old : dying) bytes += old.buffer.size;
+        return bytes;
     }
 
     private static void start(VkCommandBuffer cmd) {
