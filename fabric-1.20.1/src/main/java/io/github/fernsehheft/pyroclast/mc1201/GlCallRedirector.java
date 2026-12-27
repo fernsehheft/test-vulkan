@@ -1,6 +1,7 @@
 package io.github.fernsehheft.pyroclast.mc1201;
 
 import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
+import io.github.fernsehheft.pyroclast.mc1201.hud.HudWeaver;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashSet;
@@ -35,6 +36,7 @@ public final class GlCallRedirector implements IMixinConfigPlugin {
 		// have more of them than fit into the default 64 KiB. It reads this only once.
 		if (Integer.getInteger("org.lwjgl.system.stackSize", 0) < 512) System.setProperty("org.lwjgl.system.stackSize", "512");
 		EngineOptions.load(FabricLoader.getInstance().getConfigDir());
+		HudWeaver.register();
 
 		// Read the class file instead of loading the class, which is too early here.
 		facadeMethods = new HashSet<>();

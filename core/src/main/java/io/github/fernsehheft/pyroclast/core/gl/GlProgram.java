@@ -40,6 +40,9 @@ final class GlProgram {
 	final Map<String, Integer> boundAttributes = new HashMap<>();
 	private final Map<String, Integer> locations = new HashMap<>();
 	private GlslTranslator.Uniform[] uniforms = {};
+	/** The own values while others are in place, see {@link #lend}. */
+	private long ownUniforms;
+	private final float[] ownInstance = new float[3];
 	List<GlslTranslator.Sampler> samplers = List.of();
 	List<GlslTranslator.Block> blocks = List.of();
 	/** Uniform buffer binding point per block. */
@@ -304,6 +307,55 @@ final class GlProgram {
 		}
 	}
 
+	/** Where a matrix is in the uniform data, or -1. */
+	int matrixOffset(String uniform) {
+		Integer index = locations.get(uniform);
+		return index == null || index >= uniforms.length || uniforms[index].type().columns != 4 ? -1 : uniforms[index].offset();
+	}
+
+	/** The first uniform that has different values in two copies of the uniform data, or null. Leaves out the fog. */
+	String difference(long a, long b) {
+		if (uniformSize == 0 || memByteBuffer(a, uniformSize).mismatch(memByteBuffer(b, uniformSize)) < 0) return null;
+		for (int i = 0; i < uniforms.length; i++) {
+			// The game has the rotation of the view only to compute the fog.
+			if (uniforms[i].name().startsWith("Fog") || uniforms[i].name().equals("IViewRotMat")) continue;
+			int from = uniforms[i].offset();
+			int size = (i + 1 < uniforms.length ? uniforms[i + 1].offset() : uniformSize) - from;
+			if (memByteBuffer(a + from, size).mismatch(memByteBuffer(b + from, size)) >= 0) return uniforms[i].name();
+		}
+		return null;
+	}
+
+	/** Uses other values for the uniforms until {@link #takeBack}. */
+	void lend(long values, float x, float y, float z) {
+		if (uniformSize > 0) {
+			if (ownUniforms == NULL) ownUniforms = nmemAllocChecked(uniformSize);
+			memCopy(uniformData, ownUniforms, uniformSize);
+			replace(values);
+		}
+		System.arraycopy(instanceValue, 0, ownInstance, 0, 3);
+		instance(x, y, z);
+	}
+
+	void takeBack() {
+		if (uniformSize > 0) replace(ownUniforms);
+		instance(ownInstance[0], ownInstance[1], ownInstance[2]);
+	}
+
+	private void replace(long values) {
+		if (memByteBuffer(uniformData, uniformSize).mismatch(memByteBuffer(values, uniformSize)) < 0) return;
+		memCopy(values, uniformData, uniformSize);
+		uniformsDirty = true;
+	}
+
+	private void instance(float x, float y, float z) {
+		if (instanceValue[0] == x && instanceValue[1] == y && instanceValue[2] == z) return;
+		instanceValue[0] = x;
+		instanceValue[1] = y;
+		instanceValue[2] = z;
+		instanceDirty = true;
+	}
+
 	void destroy() {
 		if (linked) unlink();
 	}
@@ -311,6 +363,8 @@ final class GlProgram {
 	private void unlink() {
 		if (uniformData != 0) nmemFree(uniformData);
 		uniformData = 0;
+		if (ownUniforms != 0) nmemFree(ownUniforms);
+		ownUniforms = 0;
 		linked = false;
 		locations.clear();
 		Pipelines.forget(this);

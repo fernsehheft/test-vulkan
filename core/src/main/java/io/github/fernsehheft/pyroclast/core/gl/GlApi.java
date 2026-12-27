@@ -447,6 +447,7 @@ public final class GlApi {
 	private static void clearColor(int index, float[] color) {
 		GlFramebuffer framebuffer = VkGl.drawFramebuffer;
 		if (!framebuffer.complete() || index < 0 || index >= framebuffer.outputs || framebuffer.outputTexture(index) == null) return;
+		DrawList.unsupported("it clears a single image");
 		VkGl.clear(framebuffer, index, false, false, color);
 	}
 
@@ -459,6 +460,7 @@ public final class GlApi {
 		int oldStencil = VkGl.clearStencil;
 		VkGl.clearDepth = depthValue;
 		VkGl.clearStencil = stencilValue;
+		DrawList.unsupported("it clears a single image");
 		VkGl.clear(framebuffer, -1, depth, stencil, null);
 		VkGl.clearDepth = oldDepth;
 		VkGl.clearStencil = oldStencil;

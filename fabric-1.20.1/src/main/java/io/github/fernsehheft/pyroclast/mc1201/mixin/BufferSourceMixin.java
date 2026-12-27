@@ -6,6 +6,7 @@ import io.github.fernsehheft.pyroclast.mc1201.entity.EntityGroups;
 import io.github.fernsehheft.pyroclast.mc1201.entity.GroupingSource;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.spongepowered.asm.mixin.Final;
@@ -24,6 +25,9 @@ abstract class BufferSourceMixin implements GroupingSource {
 	protected Map<RenderType, BufferBuilder> fixedBuffers;
 	@Shadow
 	protected Optional<RenderType> lastState;
+	@Shadow
+	@Final
+	protected Set<BufferBuilder> startedBuffers;
 	/** Only the source for the world has one. */
 	@Unique
 	private EntityGroups pyroclast$groups;
@@ -35,6 +39,11 @@ abstract class BufferSourceMixin implements GroupingSource {
 	public EntityGroups pyroclast$groups() {
 		if (pyroclast$groups == null) pyroclast$groups = new EntityGroups();
 		return pyroclast$groups;
+	}
+
+	@Override
+	public boolean pyroclast$hasWaiting() {
+		return !startedBuffers.isEmpty();
 	}
 
 	@Inject(method = "getBuffer", at = @At("HEAD"), cancellable = true)

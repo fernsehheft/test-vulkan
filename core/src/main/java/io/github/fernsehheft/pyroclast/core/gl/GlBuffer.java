@@ -33,6 +33,8 @@ public final class GlBuffer {
 	/** Nothing has been written since the storage was created. */
 	private boolean undefined;
 	private boolean keepHost;
+	/** Holds the corners of quads in the usual order, as much as fits. */
+	boolean quads;
 	private long mappedOffset;
 	private boolean mapped;
 	private boolean mappedForWriting;
@@ -144,6 +146,16 @@ public final class GlBuffer {
 				nmemFree(copies[i]);
 			}
 		};
+	}
+
+	/** Address of contents that were stored for this frame only, or NULL. */
+	long streamed() {
+		return streamMemory != null && streamedIn == Gpu.frame() ? streamAddress : NULL;
+	}
+
+	/** Bytes at {@link #streamed}. */
+	long streamedLength() {
+		return streamLength;
 	}
 
 	/** Forgets contents that were streamed for an earlier frame once their memory is given back. */
