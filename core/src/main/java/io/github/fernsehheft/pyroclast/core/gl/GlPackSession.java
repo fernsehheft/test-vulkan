@@ -123,7 +123,7 @@ public final class GlPackSession {
 	private static GpuProgram.Sampled sampled(GlTexture texture) {
 		if (texture == null || texture.image == null) return null;
 		texture.useAsSampled();
-		return new GpuProgram.Sampled(texture.view, texture.sampler(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		return new GpuProgram.Sampled(texture.view, texture.sampler(null), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	}
 
 	// ---- frame ----
@@ -166,7 +166,7 @@ public final class GlPackSession {
 		stop();
 		target.flushClear();
 		target.color.useAsAttachment();
-		done.renderer.finish(target.color.image, target.color.attachmentView(0));
+		done.renderer.finish(target.color.image, target.color.attachmentView(0, 0));
 		Draws.forgetState();
 	}
 

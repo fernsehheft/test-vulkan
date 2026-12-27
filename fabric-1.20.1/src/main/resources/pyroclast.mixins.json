@@ -18,9 +18,11 @@
     "RebuildTaskMixin",
     "RenderChunkMixin",
     "RenderChunkRegionMixin",
+    "RenderChunkStorageMixin",
     "RenderTargetMixin",
     "TimerQueryMixin",
     "TooltipAccessor",
+    "VertexBufferMixin",
     "WindowMixin"
   ],
   "injectors": { "defaultRequire": 1 }

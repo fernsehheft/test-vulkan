@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.ARBInstancedArrays;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL43C;
+import org.lwjgl.opengl.GL45C;
 import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,6 +78,24 @@ public final class OpenGlMod {
 		}
 		""";
 
+	private static final String NAMED_VERTEX = """
+		#version 150
+		in vec2 Corner;
+		in vec4 Tone;
+		out vec4 tone;
+		void main() {
+			tone = Tone;
+			gl_Position = vec4(Corner, 0.0, 1.0);
+		}
+		""";
+	private static final String NAMED_FRAGMENT = """
+		#version 150
+		in vec4 tone;
+		out vec4 color;
+		void main() {
+			color = tone;
+		}
+		""";
 	private static final String LAYERS_VERTEX = """
 		#version 150 core
 		void main() {
@@ -279,6 +298,8 @@ public final class OpenGlMod {
 			feedback(stack);
 			texels(stack);
 			layers(stack);
+			// The original renderer offers these only with a newer version of OpenGL.
+			if (FabricLoader.getInstance().isModLoaded("pyroclast")) byName(stack);
 			expect("version", glGetInteger(GL_MAJOR_VERSION) >= 3 && glGetString(GL_VERSION) != null, glGetString(GL_VERSION));
 			expect("no error", glGetError() == GL_NO_ERROR, "");
 		}
@@ -448,6 +469,39 @@ public final class OpenGlMod {
 	}
 
 	// ---- Setup ----
+
+	/** Buffers and vertex arrays that are changed without being bound, two attributes of different places in one buffer. */
+	private static void byName(MemoryStack stack) {
+		int p = program(NAMED_VERTEX, NAMED_FRAGMENT);
+		int buffer = GL45C.glCreateBuffers();
+		GL45C.glNamedBufferData(buffer, 3 * 12, GL_STATIC_DRAW);
+		ByteBuffer data = stack.malloc(3 * 12);
+		float[] corners = {-1, -1, 3, -1, -1, 3};
+		for (int i = 0; i < 3; i++) data.putFloat(corners[2 * i]).putFloat(corners[2 * i + 1]).putInt(0xFF3C2814);
+		GL45C.glNamedBufferSubData(buffer, 0, data.flip());
+		int array = GL45C.glCreateVertexArrays();
+		GL45C.glVertexArrayVertexBuffer(array, 3, buffer, 0, 12);
+		int[] locations = {glGetAttribLocation(p, "Corner"), glGetAttribLocation(p, "Tone")};
+		GL45C.glVertexArrayAttribFormat(array, locations[0], 2, GL_FLOAT, false, 0);
+		GL45C.glVertexArrayAttribFormat(array, locations[1], 4, GL_UNSIGNED_BYTE, true, 8);
+		for (int location : locations) {
+			GL45C.glVertexArrayAttribBinding(array, location, 3);
+			GL45C.glEnableVertexArrayAttrib(array, location);
+		}
+		glUseProgram(p);
+		glBindVertexArray(array);
+		glBindFramebuffer(GL_FRAMEBUFFER, offscreen);
+		glViewport(0, 0, 64, 64);
+		glDisable(GL_BLEND);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		ByteBuffer pixel = stack.calloc(4);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		expect("objects by name", pixel.getInt(0) == 0xFF3C2814, Integer.toHexString(pixel.getInt(0)));
+		glBindVertexArray(vertexArray);
+		glDeleteVertexArrays(array);
+		glDeleteBuffers(buffer);
+		glDeleteProgram(p);
+	}
 
 	private static int program(String vertex, String fragment) {
 		int p = glCreateProgram();

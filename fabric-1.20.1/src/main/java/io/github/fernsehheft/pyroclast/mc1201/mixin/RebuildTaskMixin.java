@@ -4,7 +4,10 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.fernsehheft.pyroclast.mc1201.SectionMeshes;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
+import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+import org.spongepowered.asm.mixin.Final;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.BlockIdConsumer;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.BlockIds;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
@@ -14,6 +17,7 @@ import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -45,9 +49,15 @@ abstract class RebuildTaskMixin {
 		if (buffer instanceof BlockIdConsumer ids) ids.pyroclast$setLightBits(0);
 	}
 
+	/** The section that this task belongs to. */
+	@Shadow(remap = false)
+	@Final
+	ChunkRenderDispatcher.RenderChunk field_20839;
+
 	@Inject(method = "method_23619", at = @At(value = "INVOKE",
 		target = "Ljava/util/concurrent/atomic/AtomicReference;set(Ljava/lang/Object;)V", shift = At.Shift.AFTER, remap = false))
 	private void pyroclast$compiled(CallbackInfoReturnable<?> cir) {
+		((SectionMeshes.Owner) field_20839).pyroclast$meshes().changed();
 		TerrainRenderer.invalidate();
 	}
 }

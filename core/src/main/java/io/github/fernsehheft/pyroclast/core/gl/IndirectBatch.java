@@ -7,101 +7,165 @@ import static org.lwjgl.vulkan.VK10.vkCmdDrawIndexedIndirect;
 import java.util.Arrays;
 
 /**
- * Draws many meshes that differ only in their position. Each run of meshes that
- * share their buffers takes one indirect call, and the order is kept.
+ * Draws many meshes that differ only in their position. Meshes that share their
+ * buffers take one indirect call.
  */
 public final class IndirectBatch {
 	/** VkDrawIndexedIndirectCommand. */
 	private static final int COMMAND_SIZE = 20;
 
-	/** Meshes in drawing order, stored compactly because it is walked every frame. */
-	public static final class MeshList {
+	/**
+	 * Where a mesh is in device memory. It is out of date once one of its buffers gets new contents.
+	 *
+	 * @param indices null if the mesh uses the index buffer that is shared by all
+	 */
+	public record Mesh(long vertexBuffer, long vertexOffset, GlBuffer indices, int indexSize, int indexCount, int x, int y, int z) {
+		/**
+		 * @param indexBuffer 0 for the shared one
+		 * @return null if there is nothing to draw
+		 */
+		public static Mesh of(int vertexBuffer, int indexBuffer, int indexSize, int indexCount, int x, int y, int z) {
+			GlBuffer vertices = VkGl.buffer(vertexBuffer);
+			GlBuffer indices = indexBuffer == 0 ? null : VkGl.buffer(indexBuffer);
+			if (indexCount <= 0 || vertices == null || indexBuffer != 0 && indices == null || vertices.buffer == 0) return null;
+			return new Mesh(vertices.buffer, vertices.offset, indices, indexSize, indexCount, x, y, z);
+		}
+	}
+
+	/** Meshes that share a vertex buffer, stored compactly because this is walked every frame. */
+	private static final class Group {
 		/** Per mesh: index count, index size, x, y, z. */
 		private static final int INTS = 5;
 
+		private long vertexBuffer;
 		private int size;
 		private int[] ints = new int[256 * INTS];
-		private long[] vertexBuffers = new long[256];
 		private long[] vertexOffsets = new long[256];
-		// The shared index buffer is replaced when it grows, so its location is looked up when drawing.
+		/** An entry is null if the mesh uses the shared index buffer. */
 		private GlBuffer[] indexBuffers = new GlBuffer[256];
 
-		public void clear() {
+		void add(Mesh mesh) {
+			if (size == vertexOffsets.length) {
+				ints = Arrays.copyOf(ints, size * 2 * INTS);
+				vertexOffsets = Arrays.copyOf(vertexOffsets, size * 2);
+				indexBuffers = Arrays.copyOf(indexBuffers, size * 2);
+			}
+			vertexOffsets[size] = mesh.vertexOffset;
+			indexBuffers[size] = mesh.indices;
+			int i = size++ * INTS;
+			ints[i] = mesh.indexCount;
+			ints[i + 1] = mesh.indexSize;
+			ints[i + 2] = mesh.x;
+			ints[i + 3] = mesh.y;
+			ints[i + 4] = mesh.z;
+		}
+
+		void clear() {
 			Arrays.fill(indexBuffers, 0, size, null);
 			size = 0;
+		}
+	}
+
+	public static final class MeshList {
+		private final boolean farToNear;
+		private Group[] groups = {new Group()};
+		private int groupCount;
+		private int size;
+
+		/**
+		 * Meshes are added from near to far.
+		 *
+		 * @param farToNear whether they have to be drawn in exactly the opposite order. Otherwise those with the same buffer are drawn together.
+		 */
+		public MeshList(boolean farToNear) {
+			this.farToNear = farToNear;
+		}
+
+		public void clear() {
+			for (int i = 0; i < groupCount; i++) groups[i].clear();
+			groupCount = size = 0;
 		}
 
 		public int size() {
 			return size;
 		}
 
-		public void add(int vertexBuffer, int indexBuffer, int indexSize, int indexCount, int x, int y, int z) {
-			GlBuffer vertices = VkGl.buffer(vertexBuffer);
-			GlBuffer indices = VkGl.buffer(indexBuffer);
-			if (indexCount <= 0 || vertices == null || indices == null || vertices.buffer == 0) return;
-			if (size == vertexBuffers.length) {
-				ints = Arrays.copyOf(ints, size * 2 * INTS);
-				vertexBuffers = Arrays.copyOf(vertexBuffers, size * 2);
-				vertexOffsets = Arrays.copyOf(vertexOffsets, size * 2);
-				indexBuffers = Arrays.copyOf(indexBuffers, size * 2);
+		public void add(Mesh mesh) {
+			group(mesh.vertexBuffer).add(mesh);
+			size++;
+		}
+
+		private Group group(long vertexBuffer) {
+			for (int i = groupCount - 1; i >= 0; i--) {
+				if (groups[i].vertexBuffer == vertexBuffer) return groups[i];
+				if (farToNear) break;
 			}
-			vertexBuffers[size] = vertices.buffer;
-			vertexOffsets[size] = vertices.offset;
-			indexBuffers[size] = indices;
-			int i = size++ * INTS;
-			ints[i] = indexCount;
-			ints[i + 1] = indexSize;
-			ints[i + 2] = x;
-			ints[i + 3] = y;
-			ints[i + 4] = z;
+			if (groupCount == groups.length) {
+				groups = Arrays.copyOf(groups, groupCount * 2);
+				for (int i = groupCount; i < groups.length; i++) groups[i] = new Group();
+			}
+			Group group = groups[groupCount++];
+			group.vertexBuffer = vertexBuffer;
+			return group;
 		}
 	}
 
 	private IndirectBatch() {}
 
-	/** Draws the meshes with the current program and state, seen from the given position. */
-	public static void draw(int vertexArray, MeshList meshes, double x, double y, double z) {
+	/**
+	 * Draws the meshes with the current program and state, seen from the given position.
+	 *
+	 * @param sharedIndices the index buffer for meshes that have none
+	 */
+	public static void draw(int vertexArray, MeshList meshes, int sharedIndices, int sharedIndexSize, double x, double y, double z) {
 		VertexLayout layout = VkGl.vertexLayout(vertexArray);
+		GlBuffer shared = VkGl.buffer(sharedIndices);
 		if (!Draws.prepare(layout, GL_TRIANGLES, false)) return;
-		int size = meshes.size;
-		long position = Gpu.stream((long) size * Pipelines.INSTANCE_STRIDE, Math.max(4, Gpu.context().storageAlignment));
+		long position = Gpu.stream((long) meshes.size * Pipelines.INSTANCE_STRIDE, Math.max(4, Gpu.context().storageAlignment));
 		Draws.bindInstances(Gpu.streamBuffer(), Gpu.streamOffset());
-		long command = Gpu.stream((long) size * COMMAND_SIZE, 4);
+		long command = Gpu.stream((long) meshes.size * COMMAND_SIZE, 4);
 		long commandBuffer = Gpu.streamBuffer();
 		long commandOffset = Gpu.streamOffset();
 		int count = 0;
-		int runStart = 0;
-		long runVertices = 0;
-		long runIndices = 0;
-		int runIndexSize = 0;
-		int[] ints = meshes.ints;
-		for (int i = 0; i < size; i++) {
-			GlBuffer indices = meshes.indexBuffers[i];
-			indices.sync();
-			if (indices.buffer == 0) continue;
-			int at = i * MeshList.INTS;
-			int indexSize = ints[at + 1];
-			long vertices = meshes.vertexBuffers[i];
-			if (vertices != runVertices || indices.buffer != runIndices || indexSize != runIndexSize) {
-				flush(runVertices, runIndices, runIndexSize, commandBuffer, commandOffset, runStart, count);
-				runStart = count;
-				runVertices = vertices;
-				runIndices = indices.buffer;
-				runIndexSize = indexSize;
+		int stride = layout.stride;
+		for (int g = 0; g < meshes.groupCount; g++) {
+			Group group = meshes.groups[meshes.farToNear ? meshes.groupCount - 1 - g : g];
+			int runStart = count;
+			long runIndices = 0;
+			int runIndexSize = 0;
+			int[] ints = group.ints;
+			for (int n = 0; n < group.size; n++) {
+				int i = meshes.farToNear ? group.size - 1 - n : n;
+				int at = i * Group.INTS;
+				GlBuffer indices = group.indexBuffers[i];
+				int indexSize = ints[at + 1];
+				if (indices == null) {
+					indices = shared;
+					indexSize = sharedIndexSize;
+				}
+				if (indices == null) continue;
+				indices.sync();
+				if (indices.buffer == 0) continue;
+				if (indices.buffer != runIndices || indexSize != runIndexSize) {
+					flush(group.vertexBuffer, runIndices, runIndexSize, commandBuffer, commandOffset, runStart, count);
+					runStart = count;
+					runIndices = indices.buffer;
+					runIndexSize = indexSize;
+				}
+				memPutInt(command, ints[at]);
+				memPutInt(command + 4, 1);
+				memPutInt(command + 8, (int) (indices.offset / indexSize));
+				memPutInt(command + 12, (int) (group.vertexOffsets[i] / stride));
+				memPutInt(command + 16, count);
+				memPutFloat(position, (float) (ints[at + 2] - x));
+				memPutFloat(position + 4, (float) (ints[at + 3] - y));
+				memPutFloat(position + 8, (float) (ints[at + 4] - z));
+				command += COMMAND_SIZE;
+				position += Pipelines.INSTANCE_STRIDE;
+				count++;
 			}
-			memPutInt(command, ints[at]);
-			memPutInt(command + 4, 1);
-			memPutInt(command + 8, (int) (indices.offset / indexSize));
-			memPutInt(command + 12, (int) (meshes.vertexOffsets[i] / layout.stride));
-			memPutInt(command + 16, count);
-			memPutFloat(position, (float) (ints[at + 2] - x));
-			memPutFloat(position + 4, (float) (ints[at + 3] - y));
-			memPutFloat(position + 8, (float) (ints[at + 4] - z));
-			command += COMMAND_SIZE;
-			position += Pipelines.INSTANCE_STRIDE;
-			count++;
+			flush(group.vertexBuffer, runIndices, runIndexSize, commandBuffer, commandOffset, runStart, count);
 		}
-		flush(runVertices, runIndices, runIndexSize, commandBuffer, commandOffset, runStart, count);
 	}
 
 	private static void flush(long vertices, long indices, int indexSize, long commandBuffer, long commandOffset, int from, int to) {

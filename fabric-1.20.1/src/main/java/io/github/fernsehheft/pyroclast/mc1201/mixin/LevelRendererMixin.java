@@ -13,6 +13,7 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import io.github.fernsehheft.pyroclast.core.gl.GlPackSession;
 import io.github.fernsehheft.pyroclast.core.shaderpack.Horizon;
 import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
+import io.github.fernsehheft.pyroclast.mc1201.SectionSet;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.HandRenderer;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
@@ -20,6 +21,9 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectListIterator;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -33,6 +37,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -227,6 +232,15 @@ abstract class LevelRendererMixin {
 	private ObjectListIterator<LevelRenderer.RenderChunkInfo> pyroclast$onlyDirty(ObjectArrayList<LevelRenderer.RenderChunkInfo> list,
 			Operation<ObjectListIterator<LevelRenderer.RenderChunkInfo>> original) {
 		return original.call(list == renderChunksInFrustum ? TerrainRenderer.dirty(list) : list);
+	}
+
+	/** Fills the list of visible sections itself and leaves the game's own loop with nothing to do. */
+	@WrapOperation(method = "applyFrustum", at = @At(value = "INVOKE", target = "Ljava/util/LinkedHashSet;iterator()Ljava/util/Iterator;"))
+	private Iterator<LevelRenderer.RenderChunkInfo> pyroclast$cull(LinkedHashSet<LevelRenderer.RenderChunkInfo> all,
+			Operation<Iterator<LevelRenderer.RenderChunkInfo>> original, Frustum frustum) {
+		if (!(all instanceof SectionSet sections)) return original.call(all);
+		sections.collect(frustum, renderChunksInFrustum);
+		return Collections.emptyIterator();
 	}
 
 	@Inject(method = {"applyFrustum", "allChanged", "setLevel"}, at = @At("TAIL"))

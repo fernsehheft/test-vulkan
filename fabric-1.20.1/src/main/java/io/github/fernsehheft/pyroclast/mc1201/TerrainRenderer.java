@@ -1,16 +1,12 @@
 package io.github.fernsehheft.pyroclast.mc1201;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexBuffer;
 import io.github.fernsehheft.pyroclast.core.gl.IndirectBatch;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
-import net.minecraft.core.BlockPos;
 
 /**
  * Draws all visible sections of a terrain layer with a handful of indirect draw
@@ -19,29 +15,54 @@ import net.minecraft.core.BlockPos;
  * the heap for every section and layer.
  */
 public final class TerrainRenderer {
-	private static final Map<RenderType, Layer> LAYERS = new IdentityHashMap<>();
-	/** What throws shadows with a shader pack, for the whole surroundings. */
-	private static final Map<RenderType, Layer> SHADOW_LAYERS = new IdentityHashMap<>();
-	/** The sections to draw instead of the visible ones, or null. */
-	private static List<ChunkRenderDispatcher.RenderChunk> shadowSections;
+	private static final Layers VISIBLE = new Layers();
+	/** What throws shadows with a shader pack, for the whole surroundings, or null while the visible sections are drawn. */
+	private static Layers shadow;
 
 	/** Raised by any thread whenever the visible sections or their meshes change. */
 	private static volatile int version;
 	/** Raised by any thread whenever a section has to be built again. */
 	private static volatile int dirtyVersion;
 
-	private static final ObjectArrayList<LevelRenderer.RenderChunkInfo> WITH_BLOCK_ENTITIES = new ObjectArrayList<>();
-	private static int blockEntityVersion = -1;
-
 	private static final ObjectArrayList<LevelRenderer.RenderChunkInfo> DIRTY = new ObjectArrayList<>();
 	private static int dirtyViewVersion = -1;
 	private static int dirtySeen = -1;
 
-	private static final class Layer {
-		final IndirectBatch.MeshList meshes = new IndirectBatch.MeshList();
-		int vertexArray;
-		int version;
+	/** The meshes of some sections, by layer. */
+	private static final class Layers {
+		private IndirectBatch.MeshList[] meshes = {};
+		/** Of any section, since all have the same vertex format. */
+		private int vertexArray;
+		private int version = -1;
+
+		void clear() {
+			List<RenderType> types = RenderType.chunkBufferLayers();
+			if (meshes.length != types.size()) {
+				meshes = new IndirectBatch.MeshList[types.size()];
+				// Only what is translucent has to be drawn in the order of its distance.
+				for (int i = 0; i < meshes.length; i++) meshes[i] = new IndirectBatch.MeshList(types.get(i) == RenderType.translucent());
+			}
+			for (IndirectBatch.MeshList list : meshes) list.clear();
+		}
+
+		void add(SectionMeshes section) {
+			for (int i = 0; i < meshes.length; i++) {
+				IndirectBatch.Mesh mesh = section.layer(i);
+				if (mesh == null) continue;
+				meshes[i].add(mesh);
+				vertexArray = section.vertexArray;
+			}
+		}
+
+		void draw(RenderType type, double x, double y, double z) {
+			int index = RenderType.chunkBufferLayers().indexOf(type);
+			if (index < 0 || index >= meshes.length || meshes[index].size() == 0) return;
+			RenderSystem.AutoStorageIndexBuffer shared = RenderSystem.getSequentialBuffer(type.mode());
+			IndirectBatch.draw(vertexArray, meshes[index], shared.name, shared.type().bytes, x, y, z);
+		}
 	}
+
+	private static final ObjectArrayList<LevelRenderer.RenderChunkInfo> WITH_BLOCK_ENTITIES = new ObjectArrayList<>();
 
 	private TerrainRenderer() {}
 
@@ -51,8 +72,11 @@ public final class TerrainRenderer {
 
 	/** Until this is called with null, layers consist of these sections. */
 	public static void drawInstead(List<ChunkRenderDispatcher.RenderChunk> sections) {
-		shadowSections = sections;
-		SHADOW_LAYERS.clear();
+		shadow = null;
+		if (sections == null) return;
+		shadow = new Layers();
+		shadow.clear();
+		for (ChunkRenderDispatcher.RenderChunk section : sections) shadow.add(SectionMeshes.of(section));
 	}
 
 	public static synchronized void sectionDirty() {
@@ -61,16 +85,24 @@ public final class TerrainRenderer {
 
 	/** The visible sections that have block entities to draw. */
 	public static ObjectArrayList<LevelRenderer.RenderChunkInfo> withBlockEntities(ObjectArrayList<LevelRenderer.RenderChunkInfo> sections) {
-		int current = version;
-		if (blockEntityVersion != current) {
-			WITH_BLOCK_ENTITIES.clear();
-			for (int i = 0; i < sections.size(); i++) {
-				LevelRenderer.RenderChunkInfo section = sections.get(i);
-				if (!section.chunk.getCompiledChunk().getRenderableBlockEntities().isEmpty()) WITH_BLOCK_ENTITIES.add(section);
-			}
-			blockEntityVersion = current;
-		}
+		refresh(sections);
 		return WITH_BLOCK_ENTITIES;
+	}
+
+	/** Goes through the visible sections if anything has changed. They are sorted from near to far. */
+	private static void refresh(List<LevelRenderer.RenderChunkInfo> sections) {
+		// Read before collecting: a change during that causes another pass next time.
+		int current = version;
+		if (VISIBLE.version == current) return;
+		VISIBLE.clear();
+		WITH_BLOCK_ENTITIES.clear();
+		List<SectionMeshes> known = SectionSet.meshesOf(sections);
+		for (int i = 0, n = sections.size(); i < n; i++) {
+			SectionMeshes meshes = known != null ? known.get(i).refresh(sections.get(i)) : SectionMeshes.of(sections.get(i).chunk);
+			VISIBLE.add(meshes);
+			if (meshes.hasBlockEntities()) WITH_BLOCK_ENTITIES.add(sections.get(i));
+		}
+		VISIBLE.version = current;
 	}
 
 	/** The visible sections that have to be built again. */
@@ -91,41 +123,11 @@ public final class TerrainRenderer {
 	}
 
 	public static void drawLayer(List<LevelRenderer.RenderChunkInfo> sections, RenderType type, double x, double y, double z) {
-		if (shadowSections != null) {
-			Layer layer = SHADOW_LAYERS.computeIfAbsent(type, t -> new Layer());
-			for (ChunkRenderDispatcher.RenderChunk section : shadowSections) add(layer, section, type);
-			if (layer.meshes.size() > 0) IndirectBatch.draw(layer.vertexArray, layer.meshes, x, y, z);
+		if (shadow != null) {
+			shadow.draw(type, x, y, z);
 			return;
 		}
-		Layer layer = LAYERS.get(type);
-		// Read before collecting: a change during that causes another rebuild next frame.
-		int current = version;
-		if (layer == null || layer.version != current) {
-			if (layer == null) LAYERS.put(type, layer = new Layer());
-			collect(layer, sections, type);
-			layer.version = current;
-		}
-		if (layer.meshes.size() > 0) IndirectBatch.draw(layer.vertexArray, layer.meshes, x, y, z);
-	}
-
-	private static void collect(Layer layer, List<LevelRenderer.RenderChunkInfo> sections, RenderType type) {
-		layer.meshes.clear();
-		int size = sections.size();
-		// The list is sorted front to back, which suits every layer but the translucent one.
-		boolean reverse = type == RenderType.translucent();
-		for (int i = 0; i < size; i++) {
-			add(layer, sections.get(reverse ? size - 1 - i : i).chunk, type);
-		}
-	}
-
-	private static void add(Layer layer, ChunkRenderDispatcher.RenderChunk section, RenderType type) {
-		if (section.getCompiledChunk().isEmpty(type)) return;
-		VertexBuffer mesh = section.getBuffer(type);
-		if (mesh.getFormat() == null) return;
-		layer.vertexArray = mesh.arrayObjectId;
-		RenderSystem.AutoStorageIndexBuffer shared = mesh.sequentialIndices;
-		BlockPos origin = section.getOrigin();
-		layer.meshes.add(mesh.vertexBufferId, shared != null ? shared.name : mesh.indexBufferId, mesh.getIndexType().bytes, mesh.indexCount,
-			origin.getX(), origin.getY(), origin.getZ());
+		refresh(sections);
+		VISIBLE.draw(type, x, y, z);
 	}
 }

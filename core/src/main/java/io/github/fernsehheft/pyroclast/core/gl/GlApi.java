@@ -1144,7 +1144,10 @@ public final class GlApi {
 	}
 
 	public static void glBufferData(int target, long size, long data, int usage) {
-		GlBuffer buffer = VkGl.bound(target);
+		data(VkGl.bound(target), size, data);
+	}
+
+	private static void data(GlBuffer buffer, long size, long data) {
 		if (buffer != null && size >= 0) buffer.data(data, size);
 	}
 
@@ -1154,23 +1157,34 @@ public final class GlApi {
 	}
 
 	public static void glGetBufferSubData(int target, long offset, long size, long data) {
-		GlBuffer buffer = VkGl.bound(target);
+		read(VkGl.bound(target), offset, size, data);
+	}
+
+	private static void read(GlBuffer buffer, long offset, long size, long data) {
 		if (buffer != null && offset >= 0 && size > 0 && offset + size <= buffer.size) memCopy(buffer.host() + offset, data, size);
 	}
 
 	public static void glCopyBufferSubData(int from, int to, long readOffset, long writeOffset, long size) {
-		GlBuffer source = VkGl.bound(from);
-		GlBuffer target = VkGl.bound(to);
+		copy(VkGl.bound(from), VkGl.bound(to), readOffset, writeOffset, size);
+	}
+
+	private static void copy(GlBuffer source, GlBuffer target, long readOffset, long writeOffset, long size) {
 		if (source != null && target != null && source != target) source.copyTo(target, readOffset, writeOffset, size);
 	}
 
 	public static long glMapBuffer(int target, int access) {
-		GlBuffer buffer = VkGl.bound(target);
+		return map(VkGl.bound(target), access);
+	}
+
+	private static long map(GlBuffer buffer, int access) {
 		return buffer == null ? NULL : buffer.map(0, buffer.size, access != GL_READ_ONLY, false);
 	}
 
 	public static long glMapBufferRange(int target, long offset, long length, int access) {
-		GlBuffer buffer = VkGl.bound(target);
+		return map(VkGl.bound(target), offset, length, access);
+	}
+
+	private static long map(GlBuffer buffer, long offset, long length, int access) {
 		if (buffer == null) return NULL;
 		boolean overwrite = (access & GL_MAP_INVALIDATE_BUFFER_BIT) != 0
 			|| (access & GL_MAP_INVALIDATE_RANGE_BIT) != 0 && offset == 0 && length == buffer.size;
@@ -1235,7 +1249,111 @@ public final class GlApi {
 	}
 
 	public static void glVertexAttribDivisor(int index, int divisor) {
+		VkGl.vertexArray.source(index, index);
 		VkGl.vertexArray.divisor(index, divisor);
+	}
+
+	// ---- Buffers and vertex arrays by name ----
+
+	// Newer than the version we report, but mods use these functions as soon as they have an address, and here all do.
+
+	public static void glCreateBuffers(int count, long names) {
+		glGenBuffers(count, names);
+	}
+
+	public static void glNamedBufferData(int name, long size, long data, int usage) {
+		data(VkGl.BUFFERS.get(name), size, data);
+	}
+
+	public static void glNamedBufferSubData(int name, long offset, long size, long data) {
+		GlBuffer buffer = VkGl.BUFFERS.get(name);
+		if (buffer != null) buffer.subData(offset, size, data);
+	}
+
+	public static void glGetNamedBufferSubData(int name, long offset, long size, long data) {
+		read(VkGl.BUFFERS.get(name), offset, size, data);
+	}
+
+	public static void glCopyNamedBufferSubData(int from, int to, long readOffset, long writeOffset, long size) {
+		copy(VkGl.BUFFERS.get(from), VkGl.BUFFERS.get(to), readOffset, writeOffset, size);
+	}
+
+	public static long glMapNamedBuffer(int name, int access) {
+		return map(VkGl.BUFFERS.get(name), access);
+	}
+
+	public static long glMapNamedBufferRange(int name, long offset, long length, int access) {
+		return map(VkGl.BUFFERS.get(name), offset, length, access);
+	}
+
+	/** Everything written to a mapping arrives when it is unmapped. */
+	public static void glFlushMappedNamedBufferRange(int name, long offset, long length) {}
+
+	public static boolean glUnmapNamedBuffer(int name) {
+		GlBuffer buffer = VkGl.BUFFERS.get(name);
+		if (buffer != null) buffer.unmap();
+		return true;
+	}
+
+	public static void glCreateVertexArrays(int count, long names) {
+		glGenVertexArrays(count, names);
+	}
+
+	private static VertexArray vertexArray(int name) {
+		VertexArray array = name == 0 ? null : VkGl.VERTEX_ARRAYS.get(name);
+		return array == null ? VkGl.DEFAULT_VERTEX_ARRAY : array;
+	}
+
+	public static void glEnableVertexArrayAttrib(int name, int index) {
+		vertexArray(name).enable(index, true);
+	}
+
+	public static void glDisableVertexArrayAttrib(int name, int index) {
+		vertexArray(name).enable(index, false);
+	}
+
+	public static void glVertexArrayElementBuffer(int name, int buffer) {
+		vertexArray(name).elements = VkGl.BUFFERS.get(buffer);
+	}
+
+	public static void glVertexArrayVertexBuffer(int name, int binding, int buffer, long offset, int stride) {
+		vertexArray(name).buffer(binding, VkGl.BUFFERS.get(buffer), offset, stride);
+	}
+
+	public static void glVertexArrayBindingDivisor(int name, int binding, int divisor) {
+		vertexArray(name).divisor(binding, divisor);
+	}
+
+	public static void glVertexArrayAttribBinding(int name, int index, int binding) {
+		vertexArray(name).source(index, binding);
+	}
+
+	public static void glVertexArrayAttribFormat(int name, int index, int size, int type, boolean normalized, int offset) {
+		vertexArray(name).format(index, size, type, normalized, false, offset);
+	}
+
+	public static void glVertexArrayAttribIFormat(int name, int index, int size, int type, int offset) {
+		vertexArray(name).format(index, size, type, false, true, offset);
+	}
+
+	public static void glBindVertexBuffer(int binding, int buffer, long offset, int stride) {
+		VkGl.vertexArray.buffer(binding, VkGl.BUFFERS.get(buffer), offset, stride);
+	}
+
+	public static void glVertexBindingDivisor(int binding, int divisor) {
+		VkGl.vertexArray.divisor(binding, divisor);
+	}
+
+	public static void glVertexAttribBinding(int index, int binding) {
+		VkGl.vertexArray.source(index, binding);
+	}
+
+	public static void glVertexAttribFormat(int index, int size, int type, boolean normalized, int offset) {
+		VkGl.vertexArray.format(index, size, type, normalized, false, offset);
+	}
+
+	public static void glVertexAttribIFormat(int index, int size, int type, int offset) {
+		VkGl.vertexArray.format(index, size, type, false, true, offset);
 	}
 
 	// ---- Drawing ----
