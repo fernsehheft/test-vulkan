@@ -16,6 +16,7 @@ import io.github.fernsehheft.pyroclast.core.shaderpack.ShadowReach;
 import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
 import io.github.fernsehheft.pyroclast.mc1201.SectionSet;
 import io.github.fernsehheft.pyroclast.mc1201.TerrainRenderer;
+import io.github.fernsehheft.pyroclast.mc1201.entity.GroupingSource;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.HandRenderer;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.Shaders;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -183,6 +184,16 @@ abstract class LevelRendererMixin {
 	@Inject(method = "renderLevel", at = @At("TAIL"))
 	private void pyroclast$finishPack(CallbackInfo ci) {
 		Shaders.finish();
+	}
+
+	@Inject(method = "renderLevel", at = @At("HEAD"))
+	private void pyroclast$beginGroups(CallbackInfo ci) {
+		((GroupingSource) renderBuffers.bufferSource()).pyroclast$groups().beginLevel();
+	}
+
+	@Inject(method = "renderLevel", at = @At("RETURN"))
+	private void pyroclast$endGroups(CallbackInfo ci) {
+		((GroupingSource) renderBuffers.bufferSource()).pyroclast$groups().endLevel();
 	}
 
 	@Inject(method = "renderSky", at = @At("HEAD"))

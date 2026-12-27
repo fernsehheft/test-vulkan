@@ -1,0 +1,53 @@
+package io.github.fernsehheft.pyroclast.core.entity;
+
+import io.github.fernsehheft.pyroclast.core.settings.Setting;
+import io.github.fernsehheft.pyroclast.core.settings.Toggle;
+import java.util.Properties;
+
+/**
+ * Faster ways to draw entities, items and particles. Each one can be switched
+ * off, in the settings or with {@code -Dpyroclast.NAME=false}, and then the
+ * game's own code draws.
+ */
+public enum Shortcut {
+	/** Writes the boxes of models and the sides of items straight to memory. */
+	FAST_MODELS("fastModels", "Fast Models", "Prepares animals, monsters, chests and items for the graphics card with less work for the processor. Switch it off if some of them look wrong."),
+	/** Collects entities with the same texture into one draw. Only 1.20.1 needs it. */
+	GROUP_ENTITIES("groupEntities", "Group Entities", "Draws animals, monsters and chests that look alike together. Switch it off if some of them look wrong or are missing."),
+	/** Writes particles straight to memory. */
+	FAST_PARTICLES("fastParticles", "Fast Particles", "Prepares particles for the graphics card with less work for the processor. Switch it off if particles look wrong.");
+
+	private final String key;
+	private final String name;
+	private final String description;
+	private volatile boolean enabled = true;
+
+	Shortcut(String key, String name, String description) {
+		this.key = key;
+		this.name = name;
+		this.description = description;
+	}
+
+	public boolean isEnabled() {
+		return enabled;
+	}
+
+	public void setEnabled(boolean enabled) {
+		this.enabled = enabled;
+	}
+
+	public Setting setting() {
+		return new Toggle(name, Setting.Impact.MEDIUM, description, this::isEnabled, this::setEnabled).withDefault(true);
+	}
+
+	public static void load(Properties values) {
+		for (Shortcut shortcut : values()) {
+			String value = System.getProperty("pyroclast." + shortcut.key, values.getProperty(shortcut.key, "true"));
+			shortcut.enabled = !value.trim().equalsIgnoreCase("false");
+		}
+	}
+
+	public static void save(Properties values) {
+		for (Shortcut shortcut : values()) values.setProperty(shortcut.key, String.valueOf(shortcut.enabled));
+	}
+}

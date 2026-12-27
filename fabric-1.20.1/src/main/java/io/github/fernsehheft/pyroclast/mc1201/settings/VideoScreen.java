@@ -3,6 +3,7 @@ package io.github.fernsehheft.pyroclast.mc1201.settings;
 import static io.github.fernsehheft.pyroclast.core.settings.Setting.Impact.*;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.core.settings.SettingsMenu;
 import io.github.fernsehheft.pyroclast.core.settings.Toggle;
@@ -101,7 +102,10 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				GameSetting.of(o.glintStrength(), NONE, ""));
 		menu.page("Engine",
 				new Toggle("Skip Hidden Sides", HIGH, "Leaves out sides of blocks that point away from you. This relieves the graphics card. Chunks that are already loaded follow when they change. Switch it off if sides of blocks are missing.",
-						() -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on).withDefault(true));
+						() -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on).withDefault(true),
+				Shortcut.FAST_MODELS.setting(),
+				Shortcut.GROUP_ENTITIES.setting(),
+				Shortcut.FAST_PARTICLES.setting());
 		menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
 	}
 

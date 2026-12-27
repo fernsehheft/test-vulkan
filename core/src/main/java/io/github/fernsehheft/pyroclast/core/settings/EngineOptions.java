@@ -1,5 +1,6 @@
 package io.github.fernsehheft.pyroclast.core.settings;
 
+import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -22,13 +23,15 @@ public final class EngineOptions {
 
     public static void load(Path configFolder) {
         file = configFolder.resolve("pyroclast.properties");
-        if (!Files.exists(file)) return;
         Properties values = new Properties();
-        try (Reader reader = Files.newBufferedReader(file)) {
-            values.load(reader);
-        } catch (IOException | IllegalArgumentException e) {
-            LOGGER.warn("Could not read {}, using the defaults", file, e);
+        if (Files.exists(file)) {
+            try (Reader reader = Files.newBufferedReader(file)) {
+                values.load(reader);
+            } catch (IOException | IllegalArgumentException e) {
+                LOGGER.warn("Could not read {}, using the defaults", file, e);
+            }
         }
+        Shortcut.load(values);
         skipHiddenSides = Boolean.parseBoolean(values.getProperty("skipHiddenSides", "true"));
     }
 
@@ -36,6 +39,7 @@ public final class EngineOptions {
         if (file == null) return;
         Properties values = new Properties();
         values.setProperty("skipHiddenSides", String.valueOf(skipHiddenSides));
+        Shortcut.save(values);
         try {
             Files.createDirectories(file.getParent());
             try (Writer writer = Files.newBufferedWriter(file)) {

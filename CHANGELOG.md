@@ -4,6 +4,36 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.0
+
+- Mobs, chests and other special blocks, items and particles are prepared for the
+  graphics card with less processor work. The picture stays the same.
+- 1.20.1: Creatures and chests that look alike are drawn together. Creatures and
+  blocks of mods with their own drawing code are drawn as before.
+- Video Settings, Engine has a switch for each part: Fast Models, Fast Particles,
+  and in 1.20.1 Group Entities.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** without other mods, 1920x1061, render distance 16, Ryzen 5 5600G and
+RTX 3060, runs of 12 seconds with the switches off and on. 1.20.1, one run each on
+0.4.1: many creatures 305 and 631 FPS, many particles 222 and 461. 1.21.11, one run
+each on 0.4.1 and on 0.5.2: creatures 711 and 746, then 523 and 800; particles 299
+and 327, then 262 and 351. So 1.21.11 gains less, and how much varies a lot. Scenes
+with few creatures were not measured.
+
+**Tested** on the same computer only: about 50 creatures and 20 blocks in both
+versions, pictures with the switches on and off compared, also with the shader pack
+Complementary Reimagined (on 0.4.1). 1.21.11 also with a copy of a modpack of 29
+mods, among them Lux Client, without the game HUD in view. The 1.20.1 pictures were
+taken on 0.5.2, its jar of this version was only built.
+Not tested: other graphics cards, multiplayer, and long play sessions.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.5.3
 
 - 1.20.1: Higher frame rate. Sides of blocks that point away from the camera are

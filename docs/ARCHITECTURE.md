@@ -54,6 +54,25 @@ connects a line to an option of the game. `Minecraft.setScreen` swaps the game's
 `VideoSettingsScreen` for it, so subclasses made by other mods stay as they are,
 but options that mods add to the original screen do not appear.
 
+## Entities, items and particles
+
+The game computes every corner of every mob, chest, item and particle on the
+processor, each frame. `FastModels` and `QuadWriter` (core) write those corners
+straight to memory with the same values the game would write, so shader packs and
+other mods see no difference. They only step in where the vertex format is
+known; anything else goes through the game's own code.
+
+In 1.20.1 the game also starts a new draw whenever the texture changes, so a herd
+of mixed animals costs hundreds of draws. `EntityGroups` collects the layers of
+entities and block entities by texture and draws each group once. Translucent and
+unusual layers keep their order. Renderers that `KnownRenderers` does not list,
+such as those of other mods, are drawn the game's way. 1.21.11 groups by itself.
+Shader packs get no id per entity yet (`entityId` is always -1). Whoever adds it has
+to pass it per vertex, or switch the grouping off for packs that read it.
+
+Each part is a `Shortcut` that can be switched off in the settings (page Engine)
+or with `-Dpyroclast.fastModels=false`, `groupEntities` and `fastParticles`.
+
 ## Minecraft 1.21.11
 
 This version renders through an internal GPU abstraction (`GpuDevice`,
