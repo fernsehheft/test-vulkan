@@ -41,6 +41,8 @@ public final class VulkanContext implements AutoCloseable {
     public final int maxTextureSize;
     public final int uniformAlignment;
     public final int storageAlignment;
+    public final int texelBufferAlignment;
+    public final long maxTexelBufferElements;
     public final float maxAnisotropy;
     public final float timestampPeriod;
     public final boolean debug;
@@ -84,6 +86,8 @@ public final class VulkanContext implements AutoCloseable {
             this.maxTextureSize = props.limits().maxImageDimension2D();
             this.uniformAlignment = (int) props.limits().minUniformBufferOffsetAlignment();
             this.storageAlignment = (int) props.limits().minStorageBufferOffsetAlignment();
+            this.texelBufferAlignment = (int) props.limits().minTexelBufferOffsetAlignment();
+            this.maxTexelBufferElements = Integer.toUnsignedLong(props.limits().maxTexelBufferElements());
             this.maxAnisotropy = props.limits().maxSamplerAnisotropy();
             this.timestampPeriod = props.limits().timestampPeriod();
 

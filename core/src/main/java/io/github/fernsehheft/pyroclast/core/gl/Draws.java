@@ -51,6 +51,8 @@ final class Draws {
 	private static final int[] scissor = new int[4];
 	private static final long[] views = new long[MAX_SAMPLERS];
 	private static final long[] samplers = new long[MAX_SAMPLERS];
+	/** Buffer views for the draw being prepared. */
+	private static final long[] texelViews = new long[MAX_SAMPLERS];
 
 	// Reused native structs, so that a draw allocates nothing.
 	private static final VkViewport.Buffer viewportInfo = VkViewport.calloc(1);
@@ -62,11 +64,14 @@ final class Draws {
 	private static final VkDescriptorBufferInfo.Buffer uniformInfo = VkDescriptorBufferInfo.calloc(1);
 	private static final VkDescriptorImageInfo.Buffer[] imageInfos = new VkDescriptorImageInfo.Buffer[MAX_SAMPLERS];
 
+	private static final LongBuffer[] texelInfos = new LongBuffer[MAX_SAMPLERS];
+
 	private static VulkanBuffer defaults;
 	private static GlTexture missingTexture;
 
 	static {
 		for (int i = 0; i < MAX_SAMPLERS; i++) imageInfos[i] = VkDescriptorImageInfo.calloc(1);
+		for (int i = 0; i < MAX_SAMPLERS; i++) texelInfos[i] = memAllocLong(1);
 		for (int i = 0; i < MAX_BLOCKS; i++) blockInfos[i] = VkDescriptorBufferInfo.calloc(1);
 	}
 
@@ -125,7 +130,7 @@ final class Draws {
 
 		// Layout transitions must be recorded before the render pass opens.
 		int samplerCount = program.samplerUnits.length;
-		for (int i = 0; i < samplerCount; i++) texture(program, framebuffer, i).useAsSampled();
+		for (int i = 0; i < samplerCount; i++) readyTexture(program, framebuffer, i);
 		RenderPasses.begin(framebuffer);
 
 		VkCommandBuffer cmd = Gpu.mainCmd();
@@ -157,7 +162,7 @@ final class Draws {
 		if (program == null || !program.linked || program.feedbackStrides.length == 0) return false;
 		fetchBlocks(program);
 		if (frame != Gpu.frame()) startFrame();
-		for (int i = 0; i < program.samplerUnits.length; i++) texture(program, null, i).useAsSampled();
+		for (int i = 0; i < program.samplerUnits.length; i++) readyTexture(program, null, i);
 		RenderPasses.end();
 		VkCommandBuffer cmd = Gpu.mainCmd();
 		GlBuffer.barrier(cmd);
@@ -183,6 +188,16 @@ final class Draws {
 		for (int point : program.blockPoints) {
 			GlBuffer buffer = VkGl.State.uniformBuffer(point);
 			if (buffer != null) buffer.host();
+		}
+	}
+
+	private static void readyTexture(GlProgram program, GlFramebuffer framebuffer, int sampler) {
+		if (program.samplers.get(sampler).isBuffer()) {
+			TexelBuffer texels = VkGl.State.texels(program.samplerUnits[sampler]);
+			long view = texels == null ? 0 : texels.view();
+			texelViews[sampler] = view != 0 ? view : TexelBuffer.empty(program.samplers.get(sampler).type());
+		} else {
+			texture(program, framebuffer, sampler).useAsSampled();
 		}
 	}
 
@@ -301,6 +316,15 @@ final class Draws {
 				.descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(uniformInfo).pImageInfo(null);
 		}
 		for (int i = 0; i < program.samplerUnits.length; i++) {
+			if (program.samplers.get(i).isBuffer()) {
+				if (!all && views[i] == texelViews[i]) continue;
+				views[i] = texelViews[i];
+				samplers[i] = 0;
+				texelInfos[i].put(0, texelViews[i]);
+				writes.get(count++).sType$Default().dstBinding(GlslTranslator.FIRST_SAMPLER_BINDING + i).descriptorCount(1)
+					.descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).pBufferInfo(null).pImageInfo(null).pTexelBufferView(texelInfos[i]);
+				continue;
+			}
 			GlTexture texture = texture(program, framebuffer, i);
 			long sampler = texture.sampler();
 			if (!all && views[i] == texture.view && samplers[i] == sampler) continue;

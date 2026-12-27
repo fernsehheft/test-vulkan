@@ -135,7 +135,9 @@ public final class GlApi {
 			case GL_TEXTURE_BINDING_3D -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_3D, 0);
 			case GL_TEXTURE_BINDING_CUBE_MAP -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_CUBE_MAP, 0);
 			case GL_TEXTURE_BINDING_2D_ARRAY -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_2D_ARRAY, 0);
-			case GL_TEXTURE_BINDING_BUFFER -> v[0] = OTHER_TEXTURES.getOrDefault(GL_TEXTURE_BUFFER, 0);
+			case GL_TEXTURE_BINDING_BUFFER -> v[0] = VkGl.bufferUnits[VkGl.activeUnit] == null ? 0 : VkGl.bufferUnits[VkGl.activeUnit].name;
+			case GL_TEXTURE_BUFFER -> v[0] = name(VkGl.textureBuffer);
+			case GL_MAX_TEXTURE_BUFFER_SIZE -> v[0] = (int) Math.min(1 << 27, Gpu.context().maxTexelBufferElements);
 			case GL_READ_BUFFER -> {
 				int read = VkGl.readFramebuffer.readBuffer();
 				v[0] = VkGl.readFramebuffer.name == 0 ? GL_BACK : read < 0 ? GL_NONE : GL_COLOR_ATTACHMENT0 + read;
@@ -499,7 +501,7 @@ public final class GlApi {
 	}
 
 	public static void glBindTexture(int target, int name) {
-		if (target == GL_TEXTURE_2D) VkGl.glBindTexture(target, name);
+		if (target == GL_TEXTURE_2D || target == GL_TEXTURE_BUFFER) VkGl.glBindTexture(target, name);
 		else OTHER_TEXTURES.put(target, name);
 	}
 
@@ -539,6 +541,14 @@ public final class GlApi {
 
 	public static void glGetTexLevelParameterfv(int target, int level, int parameter, long values) {
 		memPutFloat(values, VkGl.glGetTexLevelParameteri(target, level, parameter));
+	}
+
+	public static void glTexBuffer(int target, int internalFormat, int buffer) {
+		VkGl.texBuffer(target, internalFormat, buffer, 0, -1);
+	}
+
+	public static void glTexBufferRange(int target, int internalFormat, int buffer, long offset, long size) {
+		if (offset % Gpu.context().texelBufferAlignment == 0) VkGl.texBuffer(target, internalFormat, buffer, offset, size);
 	}
 
 	public static void glTexImage2D(int target, int level, int internalFormat, int width, int height, int border, int format, int type, long pixels) {

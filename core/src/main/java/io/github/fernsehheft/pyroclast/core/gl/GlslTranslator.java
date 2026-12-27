@@ -31,7 +31,11 @@ public final class GlslTranslator {
 		}
 	}
 
-	public record Sampler(String name, String type, int binding) {}
+	public record Sampler(String name, String type, int binding) {
+		boolean isBuffer() {
+			return type.endsWith("Buffer");
+		}
+	}
 
 	/** A uniform block of the shader, filled from a uniform buffer. */
 	public record Block(String name, int binding, int size, int defaultPoint) {}
@@ -319,7 +323,7 @@ public final class GlslTranslator {
 	private void declare(Stage stage, String storage, Declaration d) throws TranslationException {
 		if (storage.equals("uniform")) {
 			if (d.type.contains("sampler") || d.type.contains("image")) {
-				if (!d.type.matches("[iu]?sampler2D")) throw new TranslationException("Uniform '" + d.name + "' has unsupported type " + d.type);
+				if (!d.type.matches("[iu]?sampler(2D|Buffer)")) throw new TranslationException("Uniform '" + d.name + "' has unsupported type " + d.type);
 				Sampler sampler = samplers.computeIfAbsent(d.name, n -> new Sampler(n, d.type, FIRST_SAMPLER_BINDING + samplers.size()));
 				stage.body.append("layout(set=0, binding=").append(sampler.binding)
 					.append(") uniform ").append(d.type).append(' ').append(d.name).append(';');

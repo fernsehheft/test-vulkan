@@ -16,7 +16,7 @@ import org.lwjgl.vulkan.EXTTransformFeedback;
  */
 final class BufferArena {
 	private static final long BLOCK_SIZE = 64L << 20;
-	private static final int USAGE = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
+	private static final int USAGE = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT
 		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 	/** A multiple of the 32 byte block vertex, so terrain can address ranges by vertex index. */
@@ -86,7 +86,8 @@ final class BufferArena {
 	}
 
 	static Allocation allocate(long bytes) {
-		long size = (bytes + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
+		int alignment = Math.max(ALIGNMENT, Gpu.context().texelBufferAlignment);
+		long size = (bytes + alignment - 1) / alignment * alignment;
 		if (size > BLOCK_SIZE / 4) {
 			VulkanBuffer own = new VulkanBuffer(Gpu.context(), size, usage(), VulkanBuffer.Memory.DEVICE);
 			return new Allocation(own, own.handle, 0, size);

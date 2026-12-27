@@ -43,6 +43,8 @@ public final class GlTexture {
 	private int[] swizzle = IDENTITY;
 	/** Frame whose main command buffer last used this image. */
 	long usedInFrame = -1;
+	/** Contents of a buffer texture, or null. */
+	TexelBuffer texels;
 	/** Framebuffer holding a clear of this image that is not recorded yet. */
 	GlFramebuffer pendingClear;
 
@@ -309,6 +311,11 @@ public final class GlTexture {
 
 	boolean isAdopted() {
 		return adopted;
+	}
+
+	void setTexels(TexelBuffer texels) {
+		if (this.texels != null) this.texels.destroy();
+		this.texels = texels;
 	}
 
 	void destroy() {

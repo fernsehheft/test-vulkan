@@ -61,6 +61,22 @@ public final class OpenGlMod {
 		}
 		""";
 
+	private static final String TEXELS_VERTEX = """
+		#version 150 core
+		uniform samplerBuffer Corners;
+		void main() {
+			gl_Position = vec4(texelFetch(Corners, gl_VertexID).xy, 0.0, 1.0);
+		}
+		""";
+	private static final String TEXELS_FRAGMENT = """
+		#version 150 core
+		uniform usamplerBuffer Values;
+		out vec4 result;
+		void main() {
+			result = vec4(texelFetch(Values, int(gl_FragCoord.x))) / 255.0;
+		}
+		""";
+
 	static boolean active;
 	/** How many frames this has drawn in. */
 	static int frames;
@@ -243,6 +259,7 @@ public final class OpenGlMod {
 
 			copies(stack);
 			feedback(stack);
+			texels(stack);
 			expect("version", glGetInteger(GL_MAJOR_VERSION) >= 3 && glGetString(GL_VERSION) != null, glGetString(GL_VERSION));
 			expect("no error", glGetError() == GL_NO_ERROR, "");
 		}
@@ -318,24 +335,76 @@ public final class OpenGlMod {
 		glDeleteProgram(p);
 	}
 
+	/** Reads positions and colors from buffer textures, as mods with their own terrain do. */
+	private static void texels(MemoryStack stack) {
+		int p = program(TEXELS_VERTEX, TEXELS_FRAGMENT);
+		int array = glGenVertexArrays();
+		glBindVertexArray(array);
+		int corners = glGenBuffers();
+		glBindBuffer(GL_TEXTURE_BUFFER, corners);
+		glBufferData(GL_TEXTURE_BUFFER, stack.floats(-1, -1, 3, -1, -1, 3), GL_STATIC_DRAW);
+		int values = glGenBuffers();
+		glBindBuffer(GL_TEXTURE_BUFFER, values);
+		glBufferData(GL_TEXTURE_BUFFER, 64 * 4, GL_DYNAMIC_DRAW);
+		int cornerTexture = glGenTextures();
+		int valueTexture = glGenTextures();
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_BUFFER, cornerTexture);
+		glTexBuffer(GL_TEXTURE_BUFFER, GL_RG32F, corners);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_BUFFER, valueTexture);
+		glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA8UI, values);
+		// Changed after it was attached.
+		ByteBuffer data = stack.malloc(64 * 4);
+		for (int i = 0; i < 64; i++) data.putInt(0xFF000000 | i << 16 | 2 * i << 8 | 3 * i);
+		glBufferSubData(GL_TEXTURE_BUFFER, 0, data.flip());
+		glUseProgram(p);
+		glUniform1i(glGetUniformLocation(p, "Corners"), 1);
+		glUniform1i(glGetUniformLocation(p, "Values"), 0);
+		glBindFramebuffer(GL_FRAMEBUFFER, offscreen);
+		glViewport(0, 0, 64, 64);
+		glDisable(GL_BLEND);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		ByteBuffer pixel = stack.calloc(4);
+		glReadPixels(20, 30, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		expect("buffer texture", pixel.getInt(0) == (0xFF000000 | 20 << 16 | 40 << 8 | 60), Integer.toHexString(pixel.getInt(0)));
+		glBindTexture(GL_TEXTURE_BUFFER, 0);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_BUFFER, 0);
+		glActiveTexture(GL_TEXTURE0);
+		glBindBuffer(GL_TEXTURE_BUFFER, 0);
+		glDeleteTextures(cornerTexture);
+		glDeleteTextures(valueTexture);
+		glDeleteBuffers(corners);
+		glDeleteBuffers(values);
+		glBindVertexArray(vertexArray);
+		glDeleteVertexArrays(array);
+		glDeleteProgram(p);
+	}
+
 	// ---- Setup ----
+
+	private static int program(String vertex, String fragment) {
+		int p = glCreateProgram();
+		for (int type : new int[] {GL_VERTEX_SHADER, GL_FRAGMENT_SHADER}) {
+			int shader = glCreateShader(type);
+			glShaderSource(shader, type == GL_VERTEX_SHADER ? vertex : fragment);
+			glCompileShader(shader);
+			if (glGetShaderi(shader, GL_COMPILE_STATUS) == 0) LOGGER.error("OpenGL mod: {}", glGetShaderInfoLog(shader));
+			glAttachShader(p, shader);
+			glDeleteShader(shader);
+		}
+		glLinkProgram(p);
+		if (glGetProgrami(p, GL_LINK_STATUS) == 0) LOGGER.error("OpenGL mod: {}", glGetProgramInfoLog(p));
+		return p;
+	}
 
 	private static int pictureColor(int i) {
 		return (i % 4 + i / 4) % 2 == 0 ? 0xFF000000 | i * 16 : 0xFF000000 | i * 16 << 16 | 0xFF00;
 	}
 
 	private static void create() {
-		program = glCreateProgram();
-		for (int type : new int[] {GL_VERTEX_SHADER, GL_FRAGMENT_SHADER}) {
-			int shader = glCreateShader(type);
-			glShaderSource(shader, type == GL_VERTEX_SHADER ? VERTEX : FRAGMENT);
-			glCompileShader(shader);
-			if (glGetShaderi(shader, GL_COMPILE_STATUS) == 0) LOGGER.error("OpenGL mod: {}", glGetShaderInfoLog(shader));
-			glAttachShader(program, shader);
-			glDeleteShader(shader);
-		}
-		glLinkProgram(program);
-		if (glGetProgrami(program, GL_LINK_STATUS) == 0) LOGGER.error("OpenGL mod: {}", glGetProgramInfoLog(program));
+		program = program(VERTEX, FRAGMENT);
 		area = glGetUniformLocation(program, "Area");
 		alpha = glGetUniformLocation(program, "Alpha");
 		level = glGetUniformLocation(program, "Level");

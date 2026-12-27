@@ -2,6 +2,9 @@ package io.github.fernsehheft.pyroclast.core.gl;
 
 import static org.lwjgl.opengl.GL20.*;
 import static org.lwjgl.opengl.GL30.*;
+import static org.lwjgl.opengl.GL31.GL_INT_SAMPLER_BUFFER;
+import static org.lwjgl.opengl.GL31.GL_SAMPLER_BUFFER;
+import static org.lwjgl.opengl.GL31.GL_UNSIGNED_INT_SAMPLER_BUFFER;
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -35,7 +38,7 @@ final class GlProgram {
 	final Map<String, Integer> boundAttributes = new HashMap<>();
 	private final Map<String, Integer> locations = new HashMap<>();
 	private GlslTranslator.Uniform[] uniforms = {};
-	private List<GlslTranslator.Sampler> samplers = List.of();
+	List<GlslTranslator.Sampler> samplers = List.of();
 	List<GlslTranslator.Block> blocks = List.of();
 	/** Uniform buffer binding point per block. */
 	int[] blockPoints = {};
@@ -132,7 +135,7 @@ final class GlProgram {
 			}
 			for (int i = 0; i < samplerUnits.length; i++) {
 				bindings.get(uniformCount + i).binding(GlslTranslator.FIRST_SAMPLER_BINDING + i)
-					.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(stages);
+					.descriptorType(samplers.get(i).isBuffer() ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(stages);
 			}
 			for (int i = 0; i < blocks.size(); i++) {
 				bindings.get(uniformCount + samplerUnits.length + i).binding(blocks.get(i).binding())
@@ -181,6 +184,9 @@ final class GlProgram {
 	int uniformGlType(int index) {
 		if (index >= uniforms.length) {
 			String type = samplers.get(index - uniforms.length).type();
+			if (samplers.get(index - uniforms.length).isBuffer()) {
+				return type.startsWith("i") ? GL_INT_SAMPLER_BUFFER : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_BUFFER : GL_SAMPLER_BUFFER;
+			}
 			return type.startsWith("i") ? GL_INT_SAMPLER_2D : type.startsWith("u") ? GL_UNSIGNED_INT_SAMPLER_2D : GL_SAMPLER_2D;
 		}
 		return uniforms[index].type().glType();

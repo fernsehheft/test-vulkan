@@ -42,6 +42,8 @@ public final class VkGl {
 
 	static final GlFramebuffer DEFAULT_FRAMEBUFFER = new GlFramebuffer(0);
 	static final GlTexture[] units = new GlTexture[TEXTURE_UNITS];
+	/** Buffer textures have a binding of their own in every unit. */
+	static final GlTexture[] bufferUnits = new GlTexture[TEXTURE_UNITS];
 	static int activeUnit;
 	static GlBuffer arrayBuffer;
 	static final VertexArray DEFAULT_VERTEX_ARRAY = new VertexArray();
@@ -56,6 +58,7 @@ public final class VkGl {
 	static GlBuffer copyReadBuffer;
 	static GlBuffer copyWriteBuffer;
 	static GlBuffer uniformBuffer;
+	static GlBuffer textureBuffer;
 	static final GlBuffer[] uniformBuffers = new GlBuffer[UNIFORM_POINTS];
 	static final long[] uniformOffsets = new long[UNIFORM_POINTS];
 	static final long[] uniformSizes = new long[UNIFORM_POINTS];
@@ -425,8 +428,10 @@ public final class VkGl {
 		if (texture == null) return;
 		for (int i = 0; i < TEXTURE_UNITS; i++) {
 			if (units[i] == texture) units[i] = null;
+			if (bufferUnits[i] == texture) bufferUnits[i] = null;
 		}
 		if (presentSource == texture) presentSource = null;
+		texture.setTexels(null);
 		texture.destroy();
 	}
 
@@ -440,6 +445,14 @@ public final class VkGl {
 
 	public static void glBindTexture(int target, int name) {
 		if (target == GL_TEXTURE_2D) units[activeUnit] = TEXTURES.get(name);
+		else if (target == GL_TEXTURE_BUFFER) bufferUnits[activeUnit] = TEXTURES.get(name);
+	}
+
+	static void texBuffer(int target, int internalFormat, int name, long offset, long length) {
+		GlTexture texture = bufferUnits[activeUnit];
+		if (target != GL_TEXTURE_BUFFER || texture == null) return;
+		GlBuffer buffer = BUFFERS.get(name);
+		texture.setTexels(buffer == null ? null : new TexelBuffer(buffer, internalFormat, offset, length));
 	}
 
 	public static void glTexParameteri(int target, int parameter, int value) {
@@ -830,6 +843,7 @@ public final class VkGl {
 		if (copyReadBuffer == buffer) copyReadBuffer = null;
 		if (copyWriteBuffer == buffer) copyWriteBuffer = null;
 		if (uniformBuffer == buffer) uniformBuffer = null;
+		if (textureBuffer == buffer) textureBuffer = null;
 		for (int i = 0; i < UNIFORM_POINTS; i++) {
 			if (uniformBuffers[i] == buffer) uniformBuffers[i] = null;
 		}
@@ -848,6 +862,7 @@ public final class VkGl {
 			case GL_COPY_READ_BUFFER -> copyReadBuffer = buffer;
 			case GL_COPY_WRITE_BUFFER -> copyWriteBuffer = buffer;
 			case GL_UNIFORM_BUFFER -> uniformBuffer = onHost(buffer);
+			case GL_TEXTURE_BUFFER -> textureBuffer = buffer;
 			case GL_TRANSFORM_FEEDBACK_BUFFER -> Feedback.bound = buffer;
 			default -> { }
 		}
@@ -868,6 +883,7 @@ public final class VkGl {
 			case GL_COPY_READ_BUFFER -> copyReadBuffer;
 			case GL_COPY_WRITE_BUFFER -> copyWriteBuffer;
 			case GL_UNIFORM_BUFFER -> uniformBuffer;
+			case GL_TEXTURE_BUFFER -> textureBuffer;
 			case GL_TRANSFORM_FEEDBACK_BUFFER -> Feedback.bound;
 			default -> null;
 		};
@@ -1039,6 +1055,10 @@ public final class VkGl {
 
 		static GlTexture texture(int unit) {
 			return unit >= 0 && unit < TEXTURE_UNITS ? units[unit] : null;
+		}
+
+		static TexelBuffer texels(int unit) {
+			return unit >= 0 && unit < TEXTURE_UNITS && bufferUnits[unit] != null ? bufferUnits[unit].texels : null;
 		}
 
 		static int cullMode() {
