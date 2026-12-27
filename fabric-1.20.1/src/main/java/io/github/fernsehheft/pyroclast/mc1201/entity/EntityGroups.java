@@ -4,8 +4,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
+import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,16 @@ public final class EntityGroups {
 	private int depth;
 	/** How many of those are drawn by code that may do more than fill buffers. */
 	private int foreign;
+	/** Off in tests, to compare. */
+	public static volatile boolean learning = true;
+	private final LearnedRenderers learned = new LearnedRenderers();
+	/** For each entity being drawn: whether it counts as foreign, and what had been drawn before it. */
+	private boolean[] foreignAt = new boolean[8];
+	private int[] drawsAt = new int[8];
+	/** Draws that come from buffers, not from a renderer itself. */
+	private int bufferDraws;
+	private int drawing;
+	private int drawsBefore;
 	private int round;
 	private boolean afterTranslucent;
 	private RenderType currentType;
@@ -49,7 +61,7 @@ public final class EntityGroups {
 	public void beginLevel() {
 		inLevel = Shortcut.GROUP_ENTITIES.isEnabled();
 		world = inLevel ? this : null;
-		depth = foreign = 0;
+		depth = foreign = drawing = 0;
 	}
 
 	public void endLevel() {
@@ -62,24 +74,42 @@ public final class EntityGroups {
 		return world;
 	}
 
-	/** @param known whether the renderer only fills buffers, so that drawing can wait */
-	public void beginEntity(boolean known) {
+	/** Drawing can wait if the renderer only fills buffers. */
+	public void beginEntity(Object renderer) {
 		if (!inLevel) return;
-		if (depth++ == 0) {
+		if (depth == 0) {
 			round = -1;
 			afterTranslucent = false;
 			currentType = null;
 		}
+		if (depth == foreignAt.length) {
+			foreignAt = Arrays.copyOf(foreignAt, 2 * depth);
+			drawsAt = Arrays.copyOf(drawsAt, 2 * depth);
+		}
+		boolean known = KnownRenderers.isKnown(renderer) || learning && learned.isTrusted(renderer);
 		if (!known) {
 			foreign++;
 			flush();
 		}
+		foreignAt[depth] = !known;
+		drawsAt[depth] = VkGl.draws() - bufferDraws;
+		depth++;
 	}
 
-	public void endEntity(boolean known) {
-		if (!inLevel) return;
-		if (depth > 0) depth--;
-		if (!known && foreign > 0) foreign--;
+	public void endEntity(Object renderer) {
+		if (!inLevel || depth == 0) return;
+		depth--;
+		if (foreignAt[depth] && foreign > 0) foreign--;
+		if (!KnownRenderers.isKnown(renderer)) learned.watched(renderer, VkGl.draws() - bufferDraws != drawsAt[depth]);
+	}
+
+	/** Called around everything that draws the contents of buffers. */
+	public void beginBufferDraw() {
+		if (drawing++ == 0) drawsBefore = VkGl.draws();
+	}
+
+	public void endBufferDraw() {
+		if (drawing > 0 && --drawing == 0) bufferDraws += VkGl.draws() - drawsBefore;
 	}
 
 	/** Whether {@link #buffer} can be used now. If not, what is waiting has been drawn. */
@@ -135,7 +165,9 @@ public final class EntityGroups {
 	}
 
 	private void draw(RenderType type, BufferBuilder builder) {
+		beginBufferDraw();
 		type.end(builder, RenderSystem.getVertexSorting());
+		endBufferDraw();
 		unused.add(builder);
 	}
 }

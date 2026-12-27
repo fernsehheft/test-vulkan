@@ -63,6 +63,9 @@ public final class TestDriver {
 	/** Visits only the video settings and the shader pack menu, with the pack named by {@code testmod.menu}. */
 	private static final boolean MENU_ONLY = Boolean.getBoolean("testmod.menuonly");
 
+	/** Only builds and measures a base full of machines. */
+	private static final boolean BASE = Boolean.getBoolean("testmod.base");
+
 	interface Step {
 		/** Called every tick until it returns true. */
 		boolean run(Minecraft mc, int ticks) throws IOException;
@@ -89,6 +92,21 @@ public final class TestDriver {
 		// Other mods may replace the title screen.
 		STEPS.add((mc, t) -> mc.screen != null && mc.getOverlay() == null && t > 40);
 		shot("title");
+		int rejoin = Integer.getInteger("testmod.rejoin", 0);
+		if (rejoin > 0) Rejoin.plan(WORLD, rejoin);
+		else if (BASE) {
+			world();
+			MachineBase.plan(Path.of(COMMANDS));
+		}
+		else scenes();
+	}
+
+	private static void scenes() {
+		world();
+		scenesInWorld();
+	}
+
+	private static void world() {
 		STEPS.add((mc, t) -> {
 			mc.options.cloudStatus().set(CloudStatus.OFF);
 			mc.options.graphicsMode().set(GraphicsStatus.FANCY);
@@ -104,7 +122,7 @@ public final class TestDriver {
 			mc.createWorldOpenFlows().createFreshLevel(WORLD != null ? WORLD : "test-" + System.currentTimeMillis(),
 				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
 					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
-				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR || WORLD != null ? WorldPresets::createNormalWorldDimensions
+				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR || WORLD != null && !BASE ? WorldPresets::createNormalWorldDimensions
 					: registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 			return true;
 		});
@@ -113,6 +131,9 @@ public final class TestDriver {
 			if (TOUR && mc.level != null && t > 200) mc.setScreen(null);
 			return mc.level != null && mc.player != null && mc.screen == null;
 		});
+	}
+
+	private static void scenesInWorld() {
 		if (COMMANDS == null && !TOUR && !MENU_ONLY || WORLD != null) landscape();
 		if (WORLD != null) ground();
 		commands("time set 6000", "gamemode creative @s", "fill -8 150 -8 8 150 8 minecraft:grass_block",

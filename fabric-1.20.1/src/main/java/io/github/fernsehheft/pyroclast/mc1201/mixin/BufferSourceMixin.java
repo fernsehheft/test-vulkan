@@ -41,7 +41,11 @@ abstract class BufferSourceMixin implements GroupingSource {
 	private void pyroclast$collect(RenderType type, CallbackInfoReturnable<VertexConsumer> cir) {
 		// The buffers that the game keeps for some types already collect everything.
 		if (pyroclast$groups == null || fixedBuffers.containsKey(type) || !pyroclast$groups.accepts(type)) return;
-		if (lastState.isPresent()) endLastBatch();
+		if (lastState.isPresent()) {
+			// A buffer that the game keeps is drawn later anyway. Ending it here would draw the groups for every item with a shadow.
+			if (!EntityGroups.learning || !fixedBuffers.containsKey(lastState.get())) endLastBatch();
+			else lastState = Optional.empty();
+		}
 		cir.setReturnValue(pyroclast$groups.buffer(type));
 	}
 
@@ -52,6 +56,13 @@ abstract class BufferSourceMixin implements GroupingSource {
 
 	@Inject(method = "endBatch(Lnet/minecraft/client/renderer/RenderType;)V", at = @At("HEAD"))
 	private void pyroclast$drawGroups(RenderType type, CallbackInfo ci) {
-		if (pyroclast$groups != null && !fixedBuffers.containsKey(type)) pyroclast$groups.flush();
+		if (pyroclast$groups == null) return;
+		pyroclast$groups.beginBufferDraw();
+		if (!fixedBuffers.containsKey(type)) pyroclast$groups.flush();
+	}
+
+	@Inject(method = "endBatch(Lnet/minecraft/client/renderer/RenderType;)V", at = @At("RETURN"))
+	private void pyroclast$drawn(RenderType type, CallbackInfo ci) {
+		if (pyroclast$groups != null) pyroclast$groups.endBufferDraw();
 	}
 }

@@ -4,6 +4,35 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.1
+
+- 1.20.1: Higher frame rate near machines of mods such as Create. Items on belts,
+  their shadows and blocks with the drawing code of a mod are now drawn together
+  too, as soon as it is clear that this code allows it.
+- 1.20.1: Machines cost the processor less, also when they are out of view. Video
+  Settings, Engine, Fast Machines switches this off.
+- 1.21.11: No changes.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** in a copy of a large modpack with Create, 1920x1061, render distance 8,
+Ryzen 5 5600G and RTX 3060, while other programs were running: a platform with 13
+belts full of items, 216 chutes, depots, cogwheels and beacons. Three rounds of 8
+seconds each: 119, 126 and 133 FPS as in 0.6.0, 170, 184 and 181 FPS with both
+changes, of which most comes from drawing together. Real bases with far more machines
+were not measured yet; there the machines themselves need much of the time.
+
+**Tested** on the same computer only: pictures of that platform compared, and five
+groups of mods with their own blocks and creatures played through without a crash,
+among them Create, Supplementaries, Naturalist, Cobblemon and Entity Model Features.
+Not tested: other graphics cards, multiplayer, shader packs with this version, and
+1.21.11, which was only built.
+
+**Known limits:** see 0.5.0 and 0.3.0.
+
 ## 0.6.0
 
 - Mobs, chests and other special blocks, items and particles are prepared for the

@@ -14,6 +14,8 @@ public enum Shortcut {
 	FAST_MODELS("fastModels", "Fast Models", "Prepares animals, monsters, chests and items for the graphics card with less work for the processor. Switch it off if some of them look wrong."),
 	/** Collects entities with the same texture into one draw. Only 1.20.1 needs it. */
 	GROUP_ENTITIES("groupEntities", "Group Entities", "Draws animals, monsters and chests that look alike together. Switch it off if some of them look wrong or are missing."),
+	/** Takes the state of a ticking block from its block entity instead of the chunk. Only in 1.20.1. */
+	FAST_MACHINES("fastMachines", "Fast Machines", "Machines and other blocks that work all the time cost the processor less. Switch it off if some of them stop moving."),
 	/** Writes particles straight to memory. */
 	FAST_PARTICLES("fastParticles", "Fast Particles", "Prepares particles for the graphics card with less work for the processor. Switch it off if particles look wrong.");
 

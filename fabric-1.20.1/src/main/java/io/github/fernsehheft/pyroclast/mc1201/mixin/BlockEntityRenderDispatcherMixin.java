@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.fernsehheft.pyroclast.mc1201.entity.EntityGroups;
-import io.github.fernsehheft.pyroclast.mc1201.entity.KnownRenderers;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -23,12 +22,11 @@ abstract class BlockEntityRenderDispatcherMixin {
 			original.call(renderer, entity, partialTick, pose, buffers, light, overlay);
 			return;
 		}
-		boolean known = KnownRenderers.isKnown(renderer);
-		groups.beginEntity(known);
+		groups.beginEntity(renderer);
 		try {
 			original.call(renderer, entity, partialTick, pose, buffers, light, overlay);
 		} finally {
-			groups.endEntity(known);
+			groups.endEntity(renderer);
 		}
 	}
 }

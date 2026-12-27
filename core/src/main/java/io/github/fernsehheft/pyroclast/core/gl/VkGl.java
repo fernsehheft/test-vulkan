@@ -30,6 +30,7 @@ public final class VkGl {
 	static final Logger LOGGER = LoggerFactory.getLogger("Pyroclast");
 	static final int TEXTURE_UNITS = 32;
 	static final int UNIFORM_POINTS = 32;
+	private static int draws;
 	private static final int PROXY_TEXTURE_2D = 0x8064;
 
 	static final NameTable<GlTexture> TEXTURES = new NameTable<>();
@@ -1120,7 +1121,13 @@ public final class VkGl {
 		attributeChanges++;
 	}
 
+	/** How many draws there have been, to find out if some code draws. It may overflow. */
+	public static int draws() {
+		return draws;
+	}
+
 	private static void draw(int mode, int count, int instances, Runnable command) {
+		draws++;
 		VertexLayout layout = vertexArray.layout();
 		if (Feedback.active()) Feedback.draw(vertexArray, mode, count, instances, command);
 		if (!Draws.prepare(layout, mode, true)) return;
