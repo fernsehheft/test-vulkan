@@ -21,6 +21,8 @@ It does not work together with other renderer mods such as Sodium or Iris.
   into Vulkan GLSL.
 - `TerrainRenderer` and `IndirectBatch` replace the game's loop over chunk
   sections. All visible sections of a layer are drawn with a few indirect draws.
+- `SectionSet` replaces the game's test of which sections are in view, and
+  `SectionMeshes` keeps what a section draws in one place.
 - `-Dpyroclast.timing=true` logs once per second where the frame time goes.
 
 ## Measurements
@@ -35,6 +37,16 @@ was in normal use at the time, so expect other numbers elsewhere.
 | Terrain, turning camera | 206 fps, 15.0 ms | 1007 fps, 5.3 ms |
 | Mobs, block entities, particles | 194 fps, 10.7 ms | 632 fps, 4.6 ms |
 
+The numbers above are from version 0.1.0. Version 0.4.1 in a modpack of about 60
+mods, on the same computer at 1920x1080 and render distance 13, one run each:
+
+| Scene | OpenGL | Pyroclast |
+| --- | --- | --- |
+| Terrain, still camera | 84 fps | 247 fps |
+| Terrain, turning camera | 69 fps | 219 fps |
+| Mobs, block entities, particles | 84 fps | 257 fps |
+| Machines and objects of mods | 91 fps | 252 fps |
+
 ## Not tested yet
 
 - Other graphics cards than the RTX 3060. The scenes also run on Linux with a
@@ -42,12 +54,15 @@ was in normal use at the time, so expect other numbers elsewhere.
 - Fullscreen on Windows. It works in the Linux test.
 - Most other mods. One pack of about 60 mods, among them Create, JEI, Xaero's
   maps and AsyncParticles, starts and shows its menu, a world and its overlays.
+  Modern UI 3.12.0.1 and Distant Horizons 3.5.0 went through a short test each,
+  Distant Horizons only in a flat world.
+- Moving fluids of Create.
 
 ## Not supported for other mods
 
-Geometry, tessellation and compute shaders, textures other than plain 2D ones,
-multisampling, sampler objects, occlusion results (everything counts as visible),
-and the old functions without shaders such as `glBegin`.
+Geometry, tessellation and compute shaders, 3D and cube textures, multisampling,
+occlusion results (everything counts as visible), and the old functions without
+shaders such as `glBegin`.
 
 ## Tests
 

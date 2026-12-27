@@ -4,6 +4,38 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.4.1
+
+- 1.20.1: Higher frame rate, above all when flying or looking around with many
+  visible chunks, and fewer short drops.
+- 1.20.1: Create's moving parts are now drawn by the graphics card.
+- 1.20.1: Modern UI now starts. For other mods, texture arrays, sampler objects
+  and changing buffers without binding them now work, and mods see OpenGL 3.3
+  instead of 3.2.
+- 1.21.11: Higher frame rate at large render distances. Sides of blocks that point
+  away from the camera are left out. Video Settings, Engine, Skip Hidden Sides
+  switches it off.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Measured** on 1.20.1, one run each, on a Ryzen 5 5600G and an RTX 3060 with
+other programs running. In a modpack of about 60 mods at 1920x1080 and render
+distance 13: 203 to 257 FPS in seven scenes (OpenGL: 69 to 132 in the same
+scenes, two of which stood at another place). Without other mods: 1190 FPS when
+flying at distance 16 (0.2.1: 641), 529 FPS when turning at distance 32 (0.2.1:
+200).
+
+**Tested** on the same computer only, not on AMD or Intel graphics cards: that
+modpack, the shader pack BSL, Modern UI, and Distant Horizons in a flat world on
+1.20.1, and pictures compared with OpenGL and a small shader pack on 1.21.11. Not
+tested: moving fluids of Create, large shader packs on 1.21.11 with this version,
+the Vulkan validation layer on 1.21.11, multiplayer, and long play sessions.
+
+**Known limits:** see 0.3.0.
+
 ## 0.4.0
 
 - Options, Video Settings now opens Pyroclast's own screen, with all of the
