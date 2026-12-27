@@ -5,6 +5,7 @@
   "plugin": "io.github.fernsehheft.pyroclast.mc1201.GlCallRedirector",
   "compatibilityLevel": "JAVA_17",
   "client": [
+    "BeaconRendererMixin",
     "BlockEntityRenderDispatcherMixin",
     "BufferBuilderMixin",
     "BufferSourceMixin",
