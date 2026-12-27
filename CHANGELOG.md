@@ -9,8 +9,9 @@ and add a section here.
 - 1.20.1: The HUD, minimaps and overlays of mods take less processor time. Their code runs
   after each tick and each key press instead of in every frame, and in between the same
   draws are made again. Can be switched off with *Reuse HUD* on the page *Engine*.
-- Both versions: With ImmediatelyFast, the game no longer waits for the graphics card in
-  every frame while it draws the HUD. This helps other mods that change parts of buffers, too.
+- 1.20.1: With ImmediatelyFast, the game no longer waits for the graphics card in every
+  frame while it draws the HUD. Other mods that change parts of OpenGL buffers wait less, too,
+  in both versions.
 - Both versions: Fixed a crash when the game was closed while the video settings were open.
 - Both versions: The video settings no longer read the folder of the shader packs in every
   frame.
