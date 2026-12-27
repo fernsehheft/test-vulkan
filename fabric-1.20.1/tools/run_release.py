@@ -34,7 +34,7 @@ def main():
     shutil.rmtree(run, ignore_errors=True)
     (run / "mods").mkdir(parents=True)
     (run / "options.txt").write_text("".join(f"{k}:{v}\n" for k, v in OPTIONS.items()))
-    jar = next((MODULE / "build" / "libs").glob("pyroclast-mc1.20.1-*[0-9].jar"))
+    jar = max((MODULE / "build" / "libs").glob("pyroclast-mc1.20.1-*[0-9].jar"), key=lambda f: f.stat().st_mtime)
     shutil.copy(jar, run / "mods")
     world = max((MODULE / "run-test" / "vulkan" / "saves").iterdir(), key=lambda d: d.stat().st_mtime)
     shutil.copytree(world, run / "saves" / "world", ignore=shutil.ignore_patterns("session.lock"))

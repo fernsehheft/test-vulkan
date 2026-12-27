@@ -21,6 +21,7 @@
     "iris": "*",
     "optifabric": "*",
     "canvas": "*",
-    "vulkanmod": "*"
+    "vulkanmod": "*",
+    "nvidium": "*"
   }
 }
