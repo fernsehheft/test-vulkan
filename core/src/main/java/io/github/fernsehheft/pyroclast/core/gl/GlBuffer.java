@@ -39,11 +39,19 @@ public final class GlBuffer {
 	/** Set while the contents are in per-frame memory. */
 	private VulkanBuffer streamMemory;
 	private long streamAddress;
+	/** Bytes there. Less than the size if the rest was never written. */
+	private long streamLength;
 	private long streamedIn = -1;
 	private long listedIn = -1;
 	/** The buffers with contents in memory of the submission {@link #listFrame}. */
 	private static final List<GlBuffer> STREAMED = new ArrayList<>();
 	private static long listFrame = -1;
+
+	/** The latest contents come from the main command buffer, which runs after all uploads. */
+	private boolean writtenByGpu;
+	private static final int MAX_PATCHES = 4;
+	private long patchedIn = -1;
+	private int patches;
 
 	/** Changes with the contents. */
 	int version;
@@ -98,12 +106,13 @@ public final class GlBuffer {
 		this.size = size;
 		version++;
 		undefined = false;
-		if (size > 0) stream(source);
+		if (size > 0) stream(source, size);
 	}
 
-	private void stream(long source) {
-		streamAddress = Gpu.stream(size, 16);
-		memCopy(source, streamAddress, size);
+	private void stream(long source, long length) {
+		streamAddress = Gpu.stream(length, 16);
+		streamLength = length;
+		memCopy(source, streamAddress, length);
 		streamMemory = Gpu.streamMemory();
 		buffer = Gpu.streamBuffer();
 		offset = Gpu.streamOffset();
@@ -127,11 +136,11 @@ public final class GlBuffer {
 		long[] copies = new long[buffers.size()];
 		for (int i = 0; i < copies.length; i++) {
 			GlBuffer b = buffers.get(i);
-			memCopy(b.streamAddress, copies[i] = nmemAllocChecked(b.size), b.size);
+			memCopy(b.streamAddress, copies[i] = nmemAllocChecked(b.streamLength), b.streamLength);
 		}
 		return () -> {
 			for (int i = 0; i < copies.length; i++) {
-				buffers.get(i).stream(copies[i]);
+				buffers.get(i).stream(copies[i], buffers.get(i).streamLength);
 				nmemFree(copies[i]);
 			}
 		};
@@ -158,7 +167,8 @@ public final class GlBuffer {
 		if (host == NULL && size > 0) {
 			checkStreamed();
 			host = nmemCallocChecked(1, size);
-			if (!undefined && buffer != 0) download();
+			if (streamMemory != null) memCopy(streamAddress, host, streamLength);
+			else if (!undefined && buffer != 0) download();
 		}
 		keepHost = true;
 		return host;
@@ -190,12 +200,57 @@ public final class GlBuffer {
 
 	void subData(long offset, long length, long source) {
 		if (offset < 0 || length <= 0 || offset + length > size || source == NULL) return;
+		if (VkGl.immediateUpload && offset == 0 && !onlyHost && !mapped) {
+			// Some mods reuse the buffer for vertices that are drawn once. Nothing reads what is behind the new ones.
+			long capacity = size;
+			streamData(source, length);
+			size = capacity;
+			return;
+		}
 		if (offset == 0 && length == size && !mapped) {
 			data(source, size);
 			return;
 		}
+		if (canPatch()) {
+			patch(offset, length, source);
+			return;
+		}
 		memCopy(source, host() + offset, length);
 		changedOnHost();
+	}
+
+	/** Whether only the GPU has the contents, but they can be changed without waiting for it. */
+	private boolean canPatch() {
+		if (host != NULL || onlyHost || mapped || allocation == null || streamMemory != null || writtenByGpu) return false;
+		if (patchedIn != Gpu.frame()) patches = 0;
+		patchedIn = Gpu.frame();
+		// For many small changes, a copy on the CPU is better.
+		return patches++ < MAX_PATCHES;
+	}
+
+	/** Moves the contents to new memory with a part replaced. Draws that are already recorded keep the old memory. */
+	private void patch(long at, long length, long source) {
+		BufferArena.Allocation old = allocation;
+		allocation = null;
+		allocate();
+		version++;
+		memCopy(source, Gpu.stream(length, 16), length);
+		VkCommandBuffer cmd = Gpu.uploadCmd();
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			vkCmdCopyBuffer(cmd, Gpu.streamBuffer(), buffer, VkBufferCopy.calloc(1, stack).srcOffset(Gpu.streamOffset()).dstOffset(offset + at).size(length));
+			long end = at + length;
+			VkBufferCopy.Buffer rest = VkBufferCopy.calloc(2, stack);
+			if (at > 0) rest.get().set(old.offset(), offset, at);
+			if (end < size) rest.get().set(old.offset() + end, offset + end, size - end);
+			rest.flip();
+			if (rest.hasRemaining() && !undefined) {
+				// The old contents may come from this command buffer.
+				barrier(cmd);
+				vkCmdCopyBuffer(cmd, old.buffer(), buffer, rest);
+			}
+		}
+		undefined = false;
+		BufferArena.free(old);
 	}
 
 	void changedOnHost() {
@@ -213,10 +268,12 @@ public final class GlBuffer {
 			host = NULL;
 		}
 		undefined = false;
+		writtenByGpu = true;
 		version++;
 	}
 
 	void copyTo(GlBuffer target, long from, long to, long length) {
+		if (streamMemory != null) length = Math.min(length, streamLength - from);
 		if (from < 0 || to < 0 || length <= 0 || from + length > size || to + length > target.size) return;
 		if (host != NULL && (target.host != NULL || target.onlyHost || target.undefined)) {
 			memCopy(host + from, target.host() + to, length);
@@ -271,7 +328,7 @@ public final class GlBuffer {
 		streamMemory = null;
 		if (host != NULL) nmemFree(host);
 		host = NULL;
-		mapped = stale = false;
+		mapped = stale = writtenByGpu = false;
 		buffer = offset = 0;
 	}
 }
