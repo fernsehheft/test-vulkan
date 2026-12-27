@@ -111,6 +111,8 @@ public final class PackRenderer {
     private Phase phase = Phase.PASSES;
     private VkCommandBuffer cmd;
     private List<Target> scope;
+    /** Counts the scopes for geometry. What programs read stays the same within one. */
+    private long scopeNumber;
     private boolean handDepth;
     private final Set<GpuProgram> settled = new HashSet<>();
 
@@ -381,7 +383,7 @@ public final class PackRenderer {
                 return shadowColor(0);
             default:
         }
-        if (name.matches("shadowcolor[0-7]")) return shadowColor(name.charAt(11) - '0');
+        if (name.length() == 12 && name.startsWith("shadowcolor") && name.charAt(11) >= '0' && name.charAt(11) <= '7') return shadowColor(name.charAt(11) - '0');
         for (Map.Entry<String, PackImage> image : images.entrySet()) if (image.getValue().sampler.equals(name)) return image(image.getKey());
         return null;
     }
@@ -546,11 +548,12 @@ public final class PackRenderer {
             openScope(wanted.subList(0, wanted.size() - 1), depth, w, h);
             if (!shadow) for (int index : program.source.targets()) color(index).mipsReady[color(index).current] = false;
             scope = wanted;
+            scopeNumber++;
             geometryViewport();
         }
         settled.add(program);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program.pipeline(state));
-        program.bind(cmd, commands, version, this, binder);
+        program.bind(cmd, commands, version, this, binder, scopeNumber);
     }
 
     private void geometryViewport() {

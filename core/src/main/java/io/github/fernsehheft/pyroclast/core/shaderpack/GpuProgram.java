@@ -63,6 +63,8 @@ public final class GpuProgram {
     private final double[][] uniformValues;
     private long uniformSerial = -1;
     private long uniformVersion;
+    private final Sampled[] packTextures;
+    private long sampledScope;
     private long uniformBuffer;
     private long uniformOffset;
 
@@ -75,6 +77,7 @@ public final class GpuProgram {
         this.bindPoint = stages.containsKey(GlslTransformer.Stage.COMPUTE) ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS;
         if (stages.containsKey(GlslTransformer.Stage.GEOMETRY) && !ctx.geometryShader) throw new ShaderPackException("The graphics card does not support geometry shaders");
         this.translated = GlslTransformer.transform(stages, glue, alphaTest);
+        this.packTextures = new Sampled[translated.resources().size()];
         this.writesStorage = translated.resources().stream().anyMatch(r -> r.kind() == GlslTransformer.Kind.IMAGE || r.kind() == GlslTransformer.Kind.PACK_STORAGE);
         translated.sources().forEach((stage, text) -> {
             ShaderCompiler.Stage kind = switch (stage) {
@@ -322,7 +325,16 @@ public final class GpuProgram {
     }
 
     void bind(VkCommandBuffer cmd, Commands commands, long version, PackRenderer pack, Binder binder) {
+        bind(cmd, commands, version, pack, binder, 0);
+    }
+
+    /** @param scope as long as this is the same, so are the textures of the pack; 0 to look them up again */
+    void bind(VkCommandBuffer cmd, Commands commands, long version, PackRenderer pack, Binder binder, long scope) {
         uploadUniforms(commands, version);
+        if (scope == 0 || scope != sampledScope) {
+            java.util.Arrays.fill(packTextures, null);
+            sampledScope = scope;
+        }
         try (MemoryStack stack = stackPush()) {
             List<GlslTransformer.Resource> resources = translated.resources();
             VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(resources.size(), stack);
@@ -335,7 +347,10 @@ public final class GpuProgram {
                     case UNIFORM_BUFFER, STORAGE_BUFFER, TEXEL_BUFFER -> binder.buffer(resource, write, stack);
                     case SAMPLER -> {
                         Sampled sampled = binder == null ? null : binder.texture(resource.name());
-                        if (sampled == null) sampled = pack.sampled(this, resource);
+                        if (sampled == null) {
+                            if (packTextures[i] == null) packTextures[i] = pack.sampled(this, resource);
+                            sampled = packTextures[i];
+                        }
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(sampled.view).sampler(sampled.sampler).imageLayout(sampled.layout));
                     }
                     case IMAGE -> write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)

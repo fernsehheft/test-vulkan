@@ -35,6 +35,8 @@ final class PackTextures {
     private final GameTextures game;
     private final Map<SamplerKey, Long> samplers = new HashMap<>();
     private final Map<String, Texture> textures = new HashMap<>();
+    /** What the pack sets for each kind of program and sampler, empty for nothing. */
+    private final Map<String, Map<String, String>> descriptions = new HashMap<>();
 
     PackTextures(VulkanContext ctx, Commands commands, ShaderPack pack, int noiseSize, GameTextures game) {
         this.ctx = ctx;
@@ -70,18 +72,20 @@ final class PackTextures {
      * @param stage the kind of program, for example "composite"
      */
     GpuProgram.Sampled custom(String stage, String sampler) {
-        String text = properties.get("texture." + stage + "." + sampler, properties.get("customTexture." + sampler));
-        if (text == null) {
-            int buffer = Settings.buffer(sampler);
-            if (buffer < 0) return null;
-            // The property may use the other name of the same buffer.
-            for (Map.Entry<String, String> e : properties.below("texture." + stage + ".").entrySet()) if (Settings.buffer(e.getKey()) == buffer) text = e.getValue();
-            if (text == null) return null;
-        }
+        String text = descriptions.computeIfAbsent(stage, k -> new HashMap<>()).computeIfAbsent(sampler, k -> describe(stage, sampler));
+        if (text.isEmpty()) return null;
         if (text.contains(":")) return game.find(text);
-        String description = text;
-        Texture texture = textures.computeIfAbsent("custom " + text, k -> load(description));
-        return sampled(texture);
+        return sampled(textures.computeIfAbsent("custom " + text, k -> load(text)));
+    }
+
+    private String describe(String stage, String sampler) {
+        String text = properties.get("texture." + stage + "." + sampler, properties.get("customTexture." + sampler));
+        if (text != null) return text;
+        int buffer = Settings.buffer(sampler);
+        if (buffer < 0) return "";
+        // The property may use the other name of the same buffer.
+        for (Map.Entry<String, String> e : properties.below("texture." + stage + ".").entrySet()) if (Settings.buffer(e.getKey()) == buffer) text = e.getValue();
+        return text == null ? "" : text;
     }
 
     private Texture load(String text) {

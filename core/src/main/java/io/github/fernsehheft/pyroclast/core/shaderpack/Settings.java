@@ -23,11 +23,24 @@ public final class Settings {
 
     /** The number of a color buffer, or -1 for another name. */
     public static int buffer(String name) {
-        if (name.matches("colortex\\d+")) {
-            int index = Integer.parseInt(name.substring(8));
+        if (name.startsWith("colortex")) {
+            int index = suffix(name, 8);
             return index < BUFFERS ? index : -1;
         }
         return OLD_BUFFERS.indexOf(name);
+    }
+
+    /** The number of one or two digits that a name ends with, or -1. */
+    static int suffix(String name, int from) {
+        int digits = name.length() - from;
+        if (digits < 1 || digits > 2) return -1;
+        int result = 0;
+        for (int i = from; i < name.length(); i++) {
+            int digit = name.charAt(i) - '0';
+            if (digit < 0 || digit > 9) return -1;
+            result = result * 10 + digit;
+        }
+        return result;
     }
 
     static Map<String, String> constants(String source) {

@@ -26,8 +26,8 @@ graphics card with Vulkan 1.3 are required, Fabric API is not.
 - OpenGL calls of mods: see 0.2.0.
 
 **Tested** on an NVIDIA RTX 3060 under Windows, not on AMD or Intel graphics
-cards: BSL 10.1.10 and Complementary Reimagined 5.10.1 on both versions,
-Complementary Unbound 5.10.1 on 1.21.11. Not tested: other packs, packs together
+cards: BSL 10.1.10, Complementary Reimagined 5.10.1 and Complementary Unbound
+5.10.1 on both versions. Not tested: other packs, packs together
 with other mods, and long play sessions.
 
 ## 0.2.1
