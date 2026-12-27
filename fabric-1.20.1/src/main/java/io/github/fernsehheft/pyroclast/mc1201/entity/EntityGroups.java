@@ -3,6 +3,7 @@ package io.github.fernsehheft.pyroclast.mc1201.entity;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.fernsehheft.pyroclast.core.MemoryLog;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import java.util.ArrayList;
@@ -60,6 +61,7 @@ public final class EntityGroups {
 
 	public EntityGroups() {
 		for (int i = 0; i < ROUNDS; i++) rounds.add(new LinkedHashMap<>());
+		MemoryLog.add("buffers for entities", this::bytes);
 	}
 
 	public void beginLevel() {
@@ -161,9 +163,14 @@ public final class EntityGroups {
 		return builder;
 	}
 
-	/** How much memory is kept for the next frame. */
-	public long keptBytes() {
-		return unused.bytes();
+	/** How much memory the buffers have, those in use included. */
+	private long bytes() {
+		long bytes = unused.bytes();
+		for (Map<RenderType, BufferBuilder> groups : rounds) {
+			for (BufferBuilder builder : groups.values()) bytes += ((CompactBuffer) builder).pyroclast$capacity();
+		}
+		for (Batch batch : ordered) bytes += ((CompactBuffer) batch.builder).pyroclast$capacity();
+		return bytes;
 	}
 
 	/** Draws everything that is waiting. */

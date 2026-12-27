@@ -72,7 +72,10 @@ final class TexelBuffer {
 		int texel = texelSize(format);
 		long size = Math.min(length < 0 ? Long.MAX_VALUE : length, source.size - from);
 		size = Math.min(size / texel, Gpu.context().maxTexelBufferElements) * texel;
-		if (source.buffer == 0 || size <= 0) return 0;
+		if (source.buffer == 0 || size <= 0) {
+			destroy();
+			return 0;
+		}
 		long offset = source.offset + from;
 		if (view != 0 && viewedBuffer == source.buffer && viewedOffset == offset && viewedSize == size) return view;
 		destroy();

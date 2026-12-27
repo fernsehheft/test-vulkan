@@ -38,6 +38,7 @@ public final class VulkanBuffer {
     private final VulkanContext ctx;
     private final long allocation;
     private final boolean coherent;
+    private boolean retired;
 
     public VulkanBuffer(VulkanContext ctx, long size, int usage, Memory memory) {
         this.ctx = ctx;
@@ -85,6 +86,16 @@ public final class VulkanBuffer {
     /** Makes GPU writes visible to the CPU; free on coherent memory. */
     public void invalidate(long offset, long length) {
         if (!coherent) Vma.vmaInvalidateAllocation(ctx.allocator, allocation, offset, length);
+    }
+
+    /** From now on, only what is already recorded may use this buffer. */
+    void retire() {
+        retired = true;
+    }
+
+    /** Whether the buffer may be gone as soon as the current submission is done. */
+    public boolean isRetired() {
+        return retired;
     }
 
     public void destroy() {

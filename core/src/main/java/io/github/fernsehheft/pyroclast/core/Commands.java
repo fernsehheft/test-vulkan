@@ -25,6 +25,12 @@ public final class Commands implements AutoCloseable {
             | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
             | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
+    /**
+     * After so many submissions, memory that none of them needed is given back. A
+     * prime, so that batches that take turns are not always met in the same order.
+     */
+    private static final int TRIM_INTERVAL = 257;
+
     /** CPU-writable memory that stays valid until the current submission has finished on the GPU. */
     public record Transient(VulkanBuffer buffer, long offset, long address) {}
 
@@ -56,10 +62,21 @@ public final class Commands implements AutoCloseable {
         void recycle() {
             for (Runnable r : retired) r.run();
             retired.clear();
+            mostChunks = Math.max(mostChunks, Math.min(chunk + 1, chunks.size()));
             chunk = 0;
             chunkOffset = 0;
             uploadStarted = false;
             vkResetCommandPool(ctx.device, pool, 0);
+        }
+
+        /** Only for batches that the GPU is done with. */
+        void trim(int keep) {
+            while (chunks.size() > keep) {
+                VulkanBuffer chunk = chunks.remove(chunks.size() - 1);
+                chunk.retire();
+                // Someone may have used it again after its own submission.
+                dying.add(new Dying(chunk, nextSerial - 1));
+            }
         }
 
         void destroy() {
@@ -73,9 +90,17 @@ public final class Commands implements AutoCloseable {
     private final long timeline;
     private final ArrayDeque<Batch> pending = new ArrayDeque<>();
     private final ArrayDeque<Batch> free = new ArrayDeque<>();
+
+    /** @param serial the last submission that may use the buffer */
+    private record Dying(VulkanBuffer buffer, long serial) {}
+
+    private final ArrayDeque<Dying> dying = new ArrayDeque<>();
     private Batch current;
     private long nextSerial = 1;
     private long completed;
+    /** The most chunks a submission needed since the last trim. */
+    private int mostChunks;
+    private int untilTrim = TRIM_INTERVAL;
 
     public Commands(VulkanContext ctx) {
         this.ctx = ctx;
@@ -95,6 +120,16 @@ public final class Commands implements AutoCloseable {
         current = free.isEmpty() ? new Batch() : free.pop();
         current.serial = nextSerial++;
         start(current.cmd);
+        MemoryLog.tick(ctx, this::uploadBytes);
+    }
+
+    private long uploadBytes() {
+        long bytes = 0;
+        for (VulkanBuffer chunk : current.chunks) bytes += chunk.size;
+        for (Batch batch : free) for (VulkanBuffer chunk : batch.chunks) bytes += chunk.size;
+        for (Batch batch : pending) for (VulkanBuffer chunk : batch.chunks) bytes += chunk.size;
+        for (Dying old : dying) bytes += old.buffer.size;
+        return bytes;
     }
 
     private static void start(VkCommandBuffer cmd) {
@@ -152,6 +187,7 @@ public final class Commands implements AutoCloseable {
                 if (size > CHUNK_SIZE) {
                     // Too big for the ring: use a one-off buffer.
                     VulkanBuffer big = new VulkanBuffer(ctx, size, TRANSIENT_USAGE, VulkanBuffer.Memory.UPLOAD);
+                    big.retire();
                     defer(big::destroy);
                     return new Transient(big, 0, big.mapped);
                 }
@@ -234,10 +270,16 @@ public final class Commands implements AutoCloseable {
             VulkanException.check(vkGetSemaphoreCounterValue(ctx.device, timeline, value), "vkGetSemaphoreCounterValue");
             completed = Math.max(completed, value.get(0));
         }
+        while (!dying.isEmpty() && dying.peek().serial <= completed) dying.poll().buffer.destroy();
         while (!pending.isEmpty() && pending.peek().serial <= completed) {
             Batch done = pending.poll();
             done.recycle();
             free.push(done);
+            if (--untilTrim > 0) continue;
+            // Loading a world or a shader pack needs far more than a normal frame.
+            for (Batch batch : free) batch.trim(mostChunks);
+            untilTrim = TRIM_INTERVAL;
+            mostChunks = 0;
         }
     }
 
@@ -247,6 +289,7 @@ public final class Commands implements AutoCloseable {
         ctx.waitIdle();
         pending.forEach(Batch::destroy);
         free.forEach(Batch::destroy);
+        dying.forEach(d -> d.buffer.destroy());
         current.destroy();
         vkDestroySemaphore(ctx.device, timeline, null);
     }
