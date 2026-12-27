@@ -178,14 +178,16 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 
 	/**
 	 * The blend mode of the last pass stays, and with that of "blur" the game would draw the dark edges of the HUD
-	 * as an opaque picture over the world. Its other effects end with "blit", which avoids that.
+	 * as an opaque picture over the world. Its other effects end with "blit", which avoids that. But "blit" leaves out
+	 * what is transparent, such as the part of the sky that is only cleared, so the picture is made opaque before it.
 	 */
 	private boolean endWithBlit(PostChain effect) {
 		RenderTarget main = minecraft.getMainRenderTarget();
 		effect.addTempTarget("pyroclast", main.width, main.height);
 		RenderTarget copy = effect.getTempTarget("pyroclast");
 		try {
-			effect.addPass("blit", main, copy);
+			// Copies the colors as they are, apart from the saturation, which is higher by default.
+			effect.addPass("color_convolve", main, copy).getEffect().safeGetUniform("Saturation").set(1F);
 			effect.addPass("blit", copy, main);
 		} catch (IOException e) {
 			return false;
