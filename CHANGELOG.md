@@ -9,6 +9,7 @@ and add a section here.
 - Shader packs in the OptiFine/Iris format now work, without Sodium or Iris.
   Open Options, Video Settings, Shader Packs, drop the pack's zip file onto the
   window and click it. Pack Options changes its settings.
+- OpenGL calls of other mods: buffer textures now work.
 - If a pack cannot be used, the world is drawn without it, and the reason appears
   in the chat and the log.
 
