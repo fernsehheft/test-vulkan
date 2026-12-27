@@ -18,6 +18,7 @@ import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.VideoSettingsScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -276,7 +277,7 @@ public final class TestDriver {
 
 	private static void video() {
 		STEPS.add((mc, t) -> {
-			mc.setScreen(new VideoSettingsScreen(null, mc.options));
+			mc.setScreen(new VideoSettingsScreen(new PauseScreen(true), mc.options));
 			return true;
 		});
 		wait(10);

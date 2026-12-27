@@ -16,7 +16,7 @@ abstract class VideoSettingsScreenMixin extends OptionsSubScreen {
         super(null, null, null);
     }
 
-    @Inject(method = "addOptions", at = @At("TAIL"))
+    @Inject(method = "addOptions", at = @At("HEAD"))
     private void pyroclast$addShaderPacks(CallbackInfo ci) {
         Button button = Button.builder(Component.literal("Shader Packs..."), b -> minecraft.setScreen(new ShaderScreen(this))).build();
         list.addSmall(button, null);

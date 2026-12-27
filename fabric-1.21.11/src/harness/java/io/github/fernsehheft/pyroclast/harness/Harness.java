@@ -15,6 +15,7 @@ import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -234,7 +235,7 @@ public final class Harness {
     /** Uses the buttons of the shader pack menu: opens the options, turns the pack off, and on again. */
     private static void menu(Minecraft mc) {
         commands(mc, "gamemode spectator @a", "time set 6000", "weather clear", "tp @a 0.5 110 0.5 180 10");
-        run(() -> mc.setScreen(new VideoSettingsScreen(null, mc, mc.options)));
+        run(() -> mc.setScreen(new VideoSettingsScreen(new PauseScreen(true), mc, mc.options)));
         pause(10);
         shot(mc, "menu_video");
         press(mc, "Shader Packs...");
@@ -253,15 +254,20 @@ public final class Harness {
 
     private static void press(Minecraft mc, String label) {
         run(() -> {
-            for (GuiEventListener child : mc.screen.children()) {
-                if (child instanceof Button button && button.active && button.getMessage().getString().equals(label)) {
-                    button.onPress(new KeyEvent(0, 0, 0));
-                    return;
-                }
-            }
-            LOGGER.error("There is no button {}", label);
+            if (!press(mc.screen, label)) LOGGER.error("There is no button {}", label);
         });
         pause(10);
+    }
+
+    private static boolean press(ContainerEventHandler parent, String label) {
+        for (GuiEventListener child : parent.children()) {
+            if (child instanceof Button button && button.active && button.getMessage().getString().equals(label)) {
+                button.onPress(new KeyEvent(0, 0, 0));
+                return true;
+            }
+            if (child instanceof ContainerEventHandler container && press(container, label)) return true;
+        }
+        return false;
     }
 
     /** Flies through new terrain for a while, to find leaks and crashes that need time. */
