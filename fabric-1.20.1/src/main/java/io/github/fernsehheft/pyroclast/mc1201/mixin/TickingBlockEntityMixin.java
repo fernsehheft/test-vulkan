@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.mc1201.entity.BlockWork;
 import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -35,11 +36,9 @@ abstract class TickingBlockEntityMixin implements BlockWork {
 	/** Whether it works like in the original game. */
 	@Unique
 	private boolean pyroclast$plain;
+	/** The tick up to which it has done its steps, see {@link DistantMachines#tick}. */
 	@Unique
-	private byte pyroclast$missed;
-	/** The time of the last step it did or missed. */
-	@Unique
-	private long pyroclast$last;
+	private int pyroclast$doneUntil;
 	// Kept here, because reading them from the block entity is what takes so long.
 	@Unique
 	private BlockPos pyroclast$pos;
@@ -55,35 +54,38 @@ abstract class TickingBlockEntityMixin implements BlockWork {
 		if (pyroclast$kind == null) {
 			Level level = blockEntity.getLevel();
 			if (level == null) return;
-			if (!level.isClientSide) {
+			// Some mods have small worlds of their own on the client, which tick at other times.
+			if (!level.isClientSide || level != Minecraft.getInstance().level) {
 				pyroclast$plain = true;
 				return;
 			}
 			pyroclast$kind = DistantMachines.kind(blockEntity);
 			pyroclast$pos = blockEntity.getBlockPos();
 			pyroclast$level = level;
+			pyroclast$doneUntil = DistantMachines.tick() - 1;
 		}
 		ci.cancel();
 		if (DistantMachines.isWorking()) {
 			pyroclast$work(true);
 			return;
 		}
-		DistantMachines.tickedOne();
-		long time = pyroclast$level.getGameTime();
-		int interval = Shortcut.FAST_MACHINES.isEnabled() ? DistantMachines.interval(pyroclast$kind, pyroclast$pos, time) : 0;
+		int x = pyroclast$pos.getX();
+		int y = pyroclast$pos.getY();
+		int z = pyroclast$pos.getZ();
+		int interval = DistantMachines.interval(pyroclast$kind, x, y, z);
 		DistantMachines.decided(pyroclast$kind, interval);
-		pyroclast$missed++;
-		pyroclast$last = time;
 		if (interval <= 1) pyroclast$work(interval == 1);
-		else if (DistantMachines.isTurn(pyroclast$pos, time, interval)) DistantMachines.later((TickingBlockEntity) this, pyroclast$level);
+		else if (DistantMachines.isTurn(x, y, z, DistantMachines.tick(), interval)) DistantMachines.later((TickingBlockEntity) this);
 	}
 
 	@Override
-	public Object pyroclast$worksNow() {
-		if (pyroclast$plain) return null;
-		DistantMachines.Kind kind = pyroclast$kind;
-		BlockPos pos = pyroclast$pos;
-		return kind == null || pos == null || DistantMachines.worksNow(kind, pos) ? blockEntity : null;
+	public DistantMachines.Kind pyroclast$kind() {
+		return pyroclast$plain ? null : pyroclast$kind;
+	}
+
+	@Override
+	public BlockPos pyroclast$pos() {
+		return pyroclast$pos;
 	}
 
 	@Override
@@ -93,12 +95,12 @@ abstract class TickingBlockEntityMixin implements BlockWork {
 
 	@Unique
 	private void pyroclast$work(boolean watch) {
-		int steps = pyroclast$missed;
-		pyroclast$missed = 0;
+		int steps = DistantMachines.steps(pyroclast$doneUntil);
+		pyroclast$doneUntil = DistantMachines.tick();
 		int before = DistantMachines.effects();
 		pyroclast$plain = true;
 		try {
-			long late = steps == 0 ? 0 : pyroclast$level.getGameTime() - pyroclast$last;
+			long late = DistantMachines.sinceTick(pyroclast$level);
 			for (int left = steps - 1; left >= 0; left--) {
 				DistantMachines.setLateness(late + left);
 				tick();

@@ -5,10 +5,11 @@ import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts;
 import io.github.fernsehheft.pyroclast.mc1201.debug.FrameParts.Part;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.RandomAccess;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -61,7 +62,6 @@ public final class DistantMachines {
 		}
 	};
 
-	private static long preparedFor = Long.MIN_VALUE;
 	private static double x, y, z;
 	private static float lookX, lookY, lookZ;
 	/** The cosine of the angle between the middle and a corner of the picture, squared. */
@@ -79,7 +79,9 @@ public final class DistantMachines {
 
 	private static final DataFetcher TICK = new DataFetcher("blocks in a tick");
 	private static final DataFetcher LATER = new DataFetcher("blocks that waited");
-	private static int ticked;
+	private static final BlockIndex INDEX = new BlockIndex();
+	private static boolean indexed;
+	private static int tick;
 	private static int close;
 	private static int tied;
 	private static int late;
@@ -93,6 +95,7 @@ public final class DistantMachines {
 	 * @param waiting do several steps at once later
 	 */
 	public record Counts(int all, int close, int tied, int waiting) {}
+	/** The game time of the current tick. */
 	private static long now;
 
 	static {
@@ -103,16 +106,58 @@ public final class DistantMachines {
 	private DistantMachines() {}
 
 	/** Called before all blocks work, and {@link #endTick} after it. */
-	public static void beginTick(List<TickingBlockEntity> blocks, Level level) {
+	public static void beginTick(Level level) {
 		now = level.getGameTime();
-		if (now != preparedFor) prepare(now);
-		ticked = close = tied = late = 0;
-		TICK.start(blocks, 0, blocks.size(), block -> block instanceof BlockWork work ? work.pyroclast$worksNow() : null);
+		tick++;
+		prepare();
+		if (waitingIn != level) {
+			waiting.clear();
+			done = 0;
+			waitingIn = level;
+		}
+		close = tied = late = 0;
 	}
 
-	public static void endTick() {
-		TICK.stop();
-		counts = new Counts(ticked, close, tied, late);
+	/** The blocks that work in this tick, or null if the game has to ask all of them. */
+	public static Iterator<TickingBlockEntity> working(List<TickingBlockEntity> blocks) {
+		if (!enabled || !Shortcut.FAST_MACHINES.isEnabled() || !(blocks instanceof RandomAccess)) {
+			INDEX.clear();
+			return null;
+		}
+		INDEX.update(blocks, tick, waiting::add);
+		late = INDEX.waiting();
+		indexed = true;
+		TICK.start(INDEX.visited, 0, INDEX.visited.size(), block -> block instanceof BlockWork work ? work.pyroclast$blockEntity() : null);
+		return INDEX.iterator();
+	}
+
+	/** Tells the other cores which of the blocks is next. */
+	static void at(int index) {
+		DataFetcher.at(index);
+	}
+
+	public static void endTick(int all) {
+		if (indexed) {
+			TICK.stop();
+			INDEX.finish();
+			indexed = false;
+		}
+		counts = new Counts(all, close, tied, late);
+	}
+
+	/** Counts the ticks of the world that is shown. Unlike its time, it never jumps. */
+	public static int tick() {
+		return tick;
+	}
+
+	/** How many steps a block has to do that has done all until {@code doneUntil}. */
+	public static int steps(int doneUntil) {
+		return Math.max(1, Math.min(tick - doneUntil, OUT_OF_VIEW_AND_FAR));
+	}
+
+	/** How much the time has changed since the current tick began. */
+	public static long sinceTick(Level level) {
+		return level.getGameTime() - now;
 	}
 
 	public static Counts counts() {
@@ -124,21 +169,11 @@ public final class DistantMachines {
 		return new String[] {TICK.status(), LATER.status()};
 	}
 
-	/** Called for every block in a tick with its {@link #interval}, to count them. */
+	/** Called for every block that was visited in a tick with its {@link #interval}, to count them. */
 	public static void decided(Kind kind, int interval) {
 		if (interval == 0) close++;
 		else if (interval > 1) late++;
 		else if (!kind.canWait()) tied++;
-	}
-
-	/** Called for every block in a tick. */
-	public static void tickedOne() {
-		DataFetcher.at(++ticked);
-	}
-
-	/** Whether a block works in the current tick and not later. Only reads, for {@link BlockWork}. */
-	public static boolean worksNow(Kind kind, BlockPos pos) {
-		return !Shortcut.FAST_MACHINES.isEnabled() || now == preparedFor && interval(kind, pos, now) <= 1;
 	}
 
 	public static Kind kind(Object blockEntity) {
@@ -161,12 +196,11 @@ public final class DistantMachines {
 	}
 
 	/** Every how many ticks a block has to work. It is 0 for those so close that watching them says nothing about others. */
-	public static int interval(Kind kind, BlockPos pos, long time) {
-		if (!enabled) return 0;
-		if (time != preparedFor) prepare(time);
-		double dx = pos.getX() + 0.5 - x;
-		double dy = pos.getY() + 0.5 - y;
-		double dz = pos.getZ() + 0.5 - z;
+	public static int interval(Kind kind, int blockX, int blockY, int blockZ) {
+		if (!enabled || !Shortcut.FAST_MACHINES.isEnabled()) return 0;
+		double dx = blockX + 0.5 - x;
+		double dy = blockY + 0.5 - y;
+		double dz = blockZ + 0.5 - z;
 		double distance = dx * dx + dy * dy + dz * dz;
 		if (distance < NEAR * NEAR) return 0;
 		if (!kind.canWait()) return 1;
@@ -177,12 +211,11 @@ public final class DistantMachines {
 	}
 
 	/** Spreads the blocks over the ticks, so that not all of them work in the same one. */
-	public static boolean isTurn(BlockPos pos, long time, int interval) {
-		return ((int) time + pos.getX() + 3 * pos.getY() + 2 * pos.getZ() & interval - 1) == 0;
+	public static boolean isTurn(int blockX, int blockY, int blockZ, int tick, int interval) {
+		return (tick + blockX + 3 * blockY + 2 * blockZ & interval - 1) == 0;
 	}
 
-	private static void prepare(long time) {
-		preparedFor = time;
+	private static void prepare() {
 		Minecraft mc = Minecraft.getInstance();
 		Camera camera = mc.gameRenderer.getMainCamera();
 		Vec3 position = camera.getPosition();
@@ -200,12 +233,7 @@ public final class DistantMachines {
 	}
 
 	/** Lets a block work in one of the next frames. */
-	public static void later(TickingBlockEntity block, Level level) {
-		if (waitingIn != level) {
-			waiting.clear();
-			done = 0;
-			waitingIn = level;
-		}
+	public static void later(TickingBlockEntity block) {
 		waiting.add(block);
 	}
 
@@ -226,6 +254,13 @@ public final class DistantMachines {
 
 	/** @param part how much of the time until the next tick is over; all that waits is done when it is 1 */
 	public static void work(Level level, float part) {
+		if (level == null && waitingIn != null) {
+			// Nothing of a world that was left may stay in memory.
+			INDEX.clear();
+			waiting.clear();
+			done = 0;
+			waitingIn = null;
+		}
 		if (waiting.isEmpty()) return;
 		if (level == waitingIn) {
 			// A bit ahead of time, because the next tick may come before the next frame.
