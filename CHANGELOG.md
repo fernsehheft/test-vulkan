@@ -4,6 +4,29 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.5
+
+- 1.20.1: Fixed that *Reuse HUD* from 0.6.4 could cost frame rate instead of bringing some.
+  It read vertices back from memory that is made for writing only, which is very slow on real
+  graphics cards.
+- 1.20.1: *Reuse HUD* is now off by default, until a gain is measured on a real graphics card.
+  Whoever has started 0.6.4 keeps the setting from then, which is on. It can be changed on the
+  page *Engine* of the video settings.
+- 1.20.1: No more black areas behind the video settings.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not. Nothing changed for 1.21.11.
+
+**Measured:** In a large modpack on an RTX 3060, copying these vertices took about 18 % of each
+frame in a place without machines, 2.5 of 13.6 ms. How much of it the fix brings back was not
+measured on a graphics card yet.
+
+**Tested:** TODO
+
+**Known limits:** See 0.6.4, 0.5.0 and 0.3.0.
+
 ## 0.6.4
 
 - 1.20.1: The HUD, minimaps and overlays of mods take less processor time. Their code runs
