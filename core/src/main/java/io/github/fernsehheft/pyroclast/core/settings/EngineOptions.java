@@ -6,6 +6,8 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +18,9 @@ public final class EngineOptions {
 
     /** Whether sides of blocks that point away from the camera are left out. */
     public static volatile boolean skipHiddenSides = true;
+
+    /** Mods, by id or by the start of a class name, whose HUD code has to run in every frame. Only read in 1.20.1. */
+    public static volatile List<String> hudEveryFrame = List.of();
 
     private static Path file;
 
@@ -33,12 +38,14 @@ public final class EngineOptions {
         }
         Shortcut.load(values);
         skipHiddenSides = Boolean.parseBoolean(values.getProperty("skipHiddenSides", "true"));
+        hudEveryFrame = Arrays.stream(values.getProperty("hudEveryFrame", "").split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
     public static void save() {
         if (file == null) return;
         Properties values = new Properties();
         values.setProperty("skipHiddenSides", String.valueOf(skipHiddenSides));
+        values.setProperty("hudEveryFrame", String.join(",", hudEveryFrame));
         Shortcut.save(values);
         try {
             Files.createDirectories(file.getParent());

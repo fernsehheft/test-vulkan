@@ -58,6 +58,8 @@ public final class GlTexture {
 	/** Regions written since the last transfer barrier: level and layer, x0, y0, x1, y1. */
 	private int[] written = new int[40];
 	private int writtenCount;
+	/** Goes up with everything that may change the contents. */
+	int changes;
 
 	GlTexture(int name) {
 		this.name = name;
@@ -186,6 +188,7 @@ public final class GlTexture {
 	/** glGenerateMipmap: fills all levels from the first one. */
 	void generateMipmaps() {
 		if (image == null || isDepth()) return;
+		DrawList.writes(this);
 		if (!adopted) resizeChain(Math.min(maxLevel == 0 || maxLevel >= 1000 ? 1000 : maxLevel + 1, fullChain()));
 		if (levels == 1) return;
 		if (pendingClear != null) pendingClear.flushClear();
@@ -376,6 +379,7 @@ public final class GlTexture {
 
 	/** Makes the image ready for a new render pass, ordered after any earlier pass that wrote it. */
 	void useAsAttachment() {
+		DrawList.writes(this);
 		if (isDepth()) {
 			transition(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
 				VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
@@ -393,6 +397,7 @@ public final class GlTexture {
 	}
 
 	void prepareWrite(VkCommandBuffer cmd) {
+		DrawList.writes(this);
 		image.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 		writtenCount = 0;
 	}
@@ -432,6 +437,7 @@ public final class GlTexture {
 		if (layer < 0 || layer >= (volume ? depth(level) : Math.max(1, layers))) return;
 		if (level >= levels || x < 0 || y < 0 || x + w > Math.max(1, width >> level) || y + h > Math.max(1, height >> level)) return;
 		if (pendingClear != null) pendingClear.flushClear();
+		DrawList.writes(this);
 		int stored = PixelFormats.texelSize(format);
 		long target = Gpu.stream((long) w * h * stored, 16);
 		if (from.isPlainBytes() && PixelFormats.isBytes(format) && storage.stored()[0] == 0 && storage.stored().length == 4) {
@@ -484,6 +490,7 @@ public final class GlTexture {
 	/** glGetTexImage and glReadPixels: waits for the GPU and copies the region out. */
 	void download(int level, int x, int y, int w, int h, PixelFormats.Pixels to, long target, int targetRow) {
 		if (image == null || level >= levels) return;
+		DrawList.touches(this);
 		if (pendingClear != null) pendingClear.flushClear();
 		// What lies outside the image keeps its place in memory.
 		int left = Math.max(0, x);

@@ -38,6 +38,8 @@ import net.minecraft.sounds.SoundEvents;
 public final class VideoScreen extends Screen implements SettingsMenu.Host {
 	private final Screen parent;
 	private final SettingsMenu menu;
+	/** Read from the disk when the screen opens, because the menu asks for the active pack in every frame. */
+	private List<String> packs = List.of();
 	private static final ResourceLocation BLUR = new ResourceLocation("shaders/post/blur.json");
 
 	private final PanoramaRenderer panorama = new PanoramaRenderer(TitleScreen.CUBE_MAP);
@@ -107,13 +109,14 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				Shortcut.GROUP_ENTITIES.setting(),
 				Shortcut.FAST_MACHINES.setting(),
 				Shortcut.HELPER_CORES.setting(),
-				Shortcut.FAST_PARTICLES.setting());
-		menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
+				Shortcut.FAST_PARTICLES.setting(),
+				Shortcut.REUSE_HUD.setting());
+		menu.link("Shader Packs", this::activePack, () -> mc.setScreen(new ShaderScreen(this)));
 	}
 
-	private static String activePack() {
+	private String activePack() {
 		PackLibrary library = Shaders.library();
-		return library.isEnabled() && library.names().contains(library.selected()) ? library.selected() : "";
+		return library.isEnabled() && packs.contains(library.selected()) ? library.selected() : "";
 	}
 
 	/** Asks before the best graphics are switched on, if the game knows of problems with the graphics card. */
@@ -176,14 +179,16 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 
 	/**
 	 * The blend mode of the last pass stays, and with that of "blur" the game would draw the dark edges of the HUD
-	 * as an opaque picture over the world. Its other effects end with "blit", which avoids that.
+	 * as an opaque picture over the world. Its other effects end with "blit", which avoids that. But "blit" leaves out
+	 * what is transparent, such as the part of the sky that is only cleared, so the picture is made opaque before it.
 	 */
 	private boolean endWithBlit(PostChain effect) {
 		RenderTarget main = minecraft.getMainRenderTarget();
 		effect.addTempTarget("pyroclast", main.width, main.height);
 		RenderTarget copy = effect.getTempTarget("pyroclast");
 		try {
-			effect.addPass("blit", main, copy);
+			// Copies the colors as they are, apart from the saturation, which is higher by default.
+			effect.addPass("color_convolve", main, copy).getEffect().safeGetUniform("Saturation").set(1F);
 			effect.addPass("blit", copy, main);
 		} catch (IOException e) {
 			return false;
@@ -204,6 +209,7 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 
 	@Override
 	protected void init() {
+		packs = Shaders.library().names();
 		updateBlur();
 	}
 

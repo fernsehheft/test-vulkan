@@ -6,6 +6,7 @@ import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinDef;
 import com.sun.jna.platform.win32.WinUser;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,6 +64,9 @@ public final class TestDriver {
 	/** Visits only the video settings and the shader pack menu, with the pack named by {@code testmod.menu}. */
 	private static final boolean MENU_ONLY = Boolean.getBoolean("testmod.menuonly");
 
+	/** Only measures the HUD, see {@link HudScenes}. */
+	private static final boolean HUD = Boolean.getBoolean("testmod.hud");
+
 	/** Only builds and measures a base full of machines. */
 	private static final boolean BASE = Boolean.getBoolean("testmod.base");
 
@@ -81,7 +85,8 @@ public final class TestDriver {
 
 	private static int presentedFrames;
 	private static boolean measuring;
-	private static boolean turning;
+	/** Degrees per tick. */
+	static float turning;
 	private static long[] frames = new long[1 << 16];
 	private static int frameCount;
 	private static long lastFrame;
@@ -97,6 +102,10 @@ public final class TestDriver {
 		else if (BASE) {
 			world();
 			MachineBase.plan(Path.of(COMMANDS));
+		}
+		else if (HUD) {
+			world();
+			HudScenes.plan();
 		}
 		else scenes();
 	}
@@ -122,13 +131,13 @@ public final class TestDriver {
 			mc.createWorldOpenFlows().createFreshLevel(WORLD != null ? WORLD : "test-" + System.currentTimeMillis(),
 				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
 					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
-				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR || WORLD != null && !BASE ? WorldPresets::createNormalWorldDimensions
+				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR && !HUD || WORLD != null && !BASE ? WorldPresets::createNormalWorldDimensions
 					: registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 			return true;
 		});
 		STEPS.add((mc, t) -> {
 			// Some mods greet the player with a screen of their own.
-			if (TOUR && mc.level != null && t > 200) mc.setScreen(null);
+			if ((TOUR || HUD) && mc.level != null && t > 200) mc.setScreen(null);
 			return mc.level != null && mc.player != null && mc.screen == null;
 		});
 	}
@@ -455,13 +464,19 @@ public final class TestDriver {
 
 	static void shot(String name) {
 		STEPS.add((mc, t) -> {
-			try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
-				Files.createDirectories(OUT);
-				image.writeToFile(OUT.resolve(name + ".png"));
-			}
-			LOGGER.info("[testmod] screenshot {}", name);
+			save(mc, name);
 			return true;
 		});
+	}
+
+	static void save(Minecraft mc, String name) {
+		try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+			Files.createDirectories(OUT);
+			image.writeToFile(OUT.resolve(name + ".png"));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		LOGGER.info("[testmod] screenshot {}", name);
 	}
 
 	static void commands(String... commands) {
@@ -512,7 +527,7 @@ public final class TestDriver {
 	/** Turns the camera once around every four seconds, so that the visible sections keep changing. */
 	private static void turning(boolean on) {
 		STEPS.add((mc, t) -> {
-			turning = on;
+			turning = on ? 4.5F : 0;
 			return true;
 		});
 	}
@@ -564,7 +579,7 @@ public final class TestDriver {
 
 	public static void tick(Minecraft mc) {
 		if (step > STEPS.size()) return;
-		if (turning) mc.player.turn(30, 0); // 4.5 degrees
+		if (turning != 0) mc.player.turn(turning / 0.15, 0);
 		try {
 			if (step == STEPS.size()) {
 				Files.createDirectories(OUT);

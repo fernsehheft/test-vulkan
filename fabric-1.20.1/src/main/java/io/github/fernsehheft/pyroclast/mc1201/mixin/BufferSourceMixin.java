@@ -6,6 +6,7 @@ import io.github.fernsehheft.pyroclast.mc1201.entity.EntityGroups;
 import io.github.fernsehheft.pyroclast.mc1201.entity.GroupingSource;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.spongepowered.asm.mixin.Final;
@@ -24,6 +25,9 @@ abstract class BufferSourceMixin implements GroupingSource {
 	protected Map<RenderType, BufferBuilder> fixedBuffers;
 	@Shadow
 	protected Optional<RenderType> lastState;
+	@Shadow
+	@Final
+	protected Set<BufferBuilder> startedBuffers;
 	/** Only the source for the world has one. */
 	@Unique
 	private EntityGroups pyroclast$groups;
@@ -35,6 +39,11 @@ abstract class BufferSourceMixin implements GroupingSource {
 	public EntityGroups pyroclast$groups() {
 		if (pyroclast$groups == null) pyroclast$groups = new EntityGroups();
 		return pyroclast$groups;
+	}
+
+	@Override
+	public boolean pyroclast$hasWaiting() {
+		return !startedBuffers.isEmpty();
 	}
 
 	@Inject(method = "getBuffer", at = @At("HEAD"), cancellable = true)
@@ -49,14 +58,26 @@ abstract class BufferSourceMixin implements GroupingSource {
 		cir.setReturnValue(pyroclast$groups.buffer(type));
 	}
 
-	@Inject(method = {"endLastBatch", "endBatch()V"}, at = @At("HEAD"))
-	private void pyroclast$drawGroups(CallbackInfo ci) {
-		if (pyroclast$groups != null) pyroclast$groups.flush();
+	/** Whether something is in a buffer of the game that it does not keep, and so has to be drawn when it is asked for. */
+	@Unique
+	private boolean pyroclast$hasOwn() {
+		return lastState.isPresent() && !fixedBuffers.containsKey(lastState.get());
 	}
 
-	@Inject(method = "endBatch(Lnet/minecraft/client/renderer/RenderType;)V", at = @At("HEAD"))
+	@Inject(method = {"endLastBatch", "endBatch()V"}, at = @At("HEAD"), cancellable = true)
+	private void pyroclast$drawGroups(CallbackInfo ci) {
+		if (pyroclast$groups == null) return;
+		if (!pyroclast$hasOwn() && pyroclast$groups.canWait()) ci.cancel();
+		else pyroclast$groups.flush();
+	}
+
+	@Inject(method = "endBatch(Lnet/minecraft/client/renderer/RenderType;)V", at = @At("HEAD"), cancellable = true)
 	private void pyroclast$drawGroups(RenderType type, CallbackInfo ci) {
 		if (pyroclast$groups == null) return;
+		if (!fixedBuffers.containsKey(type) && !pyroclast$hasOwn() && pyroclast$groups.canWait()) {
+			ci.cancel();
+			return;
+		}
 		pyroclast$groups.beginBufferDraw();
 		if (!fixedBuffers.containsKey(type)) pyroclast$groups.flush();
 	}

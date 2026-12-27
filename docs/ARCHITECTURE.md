@@ -73,6 +73,30 @@ to pass it per vertex, or switch the grouping off for packs that read it.
 Each part is a `Shortcut` that can be switched off in the settings (page Engine)
 or with `-Dpyroclast.fastModels=false`, `groupEntities` and `fastParticles`.
 
+## HUD (1.20.1)
+
+The HUD and the overlays of mods mostly show the same for several frames, but the game
+runs all their code in every frame. `HudWeaver` splits the HUD into parts: the methods
+that `Gui.render` calls, the code that mods inject there, and each listener for Fabric's
+HUD event. `HudParts` decides for each part whether its code runs or whether the
+`DrawList` (core) of an earlier frame is drawn again. The draws are made again on top of the
+current world, so blending and the inverted crosshair stay right.
+
+- The code of a part runs again after each tick, after each key press or click, and after 100 ms
+  at the latest. Parts that change in between run up to 60 times a second.
+- Parts that move with the world while the camera turns, such as waypoints, run in every frame
+  during that time.
+- A part that draws nothing always runs, because it may prepare something. A part that moves
+  what comes after it, or that a `DrawList` can't repeat, always runs too.
+- What a part does besides drawing is not noticed if it also draws something. If a mod shows
+  wrong things, *Reuse HUD* (page Engine, or `-Dpyroclast.reuseHud=false`) switches it off.
+- Mods that count how often their HUD code runs, for example to show the frame rate, would show
+  too little. `HudParts` has a list of known ones, which run in every frame. Players can add
+  others to `hudEveryFrame` in `config/pyroclast.properties`, separated by commas, best by the
+  id of the mod. The start of a class name works too, but only for listeners of Fabric's event.
+
+The test mod measures this and compares the pictures with `-Dtestmod.hud=true`.
+
 ## Minecraft 1.21.11
 
 This version renders through an internal GPU abstraction (`GpuDevice`,

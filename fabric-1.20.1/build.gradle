@@ -11,6 +11,9 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
 
+    // Only to compile against; the mod runs without it.
+    modCompileOnly fabricApi.module('fabric-rendering-v1', '0.92.2+1.20.1')
+
     implementation project(':core')
     ['lwjgl-vulkan', 'lwjgl-vma', 'lwjgl-shaderc'].each { lib ->
         implementation "org.lwjgl:$lib:$lwjgl"

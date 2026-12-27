@@ -138,6 +138,7 @@ public final class IndirectBatch {
 	public static void draw(int vertexArray, MeshList meshes, int sharedIndices, int sharedIndexSize, double x, double y, double z) {
 		VertexLayout layout = VkGl.vertexLayout(vertexArray);
 		GlBuffer shared = VkGl.buffer(sharedIndices);
+		DrawList.unsupported("it draws terrain");
 		if (!Draws.prepare(layout, GL_TRIANGLES, false)) return;
 		long position = Gpu.stream((long) meshes.size * Pipelines.INSTANCE_STRIDE, Math.max(4, Gpu.context().storageAlignment));
 		Draws.bindInstances(Gpu.streamBuffer(), Gpu.streamOffset());

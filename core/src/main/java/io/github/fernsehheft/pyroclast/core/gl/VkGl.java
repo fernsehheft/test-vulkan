@@ -133,6 +133,12 @@ public final class VkGl {
 		immediateUpload = immediate;
 	}
 
+	/** Says that an index buffer is for quads: 0, 1, 2, 2, 3, 0 and so on, however often it is filled. */
+	public static void markQuadIndices(int buffer) {
+		GlBuffer indices = BUFFERS.get(buffer);
+		if (indices != null) indices.quads = true;
+	}
+
 	/** The texture that the next buffer swap shows. */
 	public static void setPresentSource(int texture, int width, int height) {
 		presentSource = TEXTURES.get(texture);
@@ -376,6 +382,7 @@ public final class VkGl {
 	public static void glClear(int mask) {
 		GlFramebuffer fb = drawFramebuffer;
 		if (!fb.complete()) return;
+		DrawList.clear(mask);
 		boolean color = (mask & GL_COLOR_BUFFER_BIT) != 0 && colorMask != 0;
 		boolean depth = (mask & GL_DEPTH_BUFFER_BIT) != 0 && fb.depth != null && depthMask;
 		boolean stencil = (mask & GL_STENCIL_BUFFER_BIT) != 0 && fb.depth != null && fb.depth.hasStencil() && VkGl.stencil[6] != 0;
@@ -720,6 +727,8 @@ public final class VkGl {
 							 boolean linear) {
 		if (from.image == null || to.image == null || from == to || from.isDepth() != to.isDepth()) return;
 		if (fromLevel >= from.levels || level >= to.levels || from.isDepth() && from.format != to.format) return;
+		DrawList.touches(from);
+		DrawList.touches(to);
 		if (from.pendingClear != null) from.pendingClear.flushClear();
 		if (to.pendingClear != null) to.pendingClear.flushClear();
 		RenderPasses.end();
@@ -1020,6 +1029,7 @@ public final class VkGl {
 		}
 		elements.sync();
 		if (elements.buffer == 0 || !vertexArray.prepareBuffers()) return;
+		DrawList.draw(mode, count, instances, 0, baseVertex, vertexArray, elements, indexSize, offset);
 		draw(mode, count, instances, () -> {
 			// Buffer ranges start at multiples of the index size, so one binding serves every range of a buffer.
 			// Preparing the draw can move the buffer.
@@ -1036,6 +1046,7 @@ public final class VkGl {
 			return;
 		}
 		if (!vertexArray.prepareBuffers()) return;
+		DrawList.draw(mode, count, instances, first, 0, vertexArray, null, 0, 0);
 		draw(mode, count, instances, () -> vkCmdDraw(Gpu.mainCmd(), count, instances, first, 0));
 	}
 
@@ -1127,8 +1138,24 @@ public final class VkGl {
 		return draws;
 	}
 
+	/** Identifies what is drawn to. */
+	public static Object drawTarget() {
+		return drawFramebuffer;
+	}
+
+	/** State that applies to all draws, whatever they look like. */
+	public static int drawFlags() {
+		return colorMask | (polygonOffset ? 16 : 0) | (wireframe ? 32 : 0) | (logicOpEnabled ? 64 : 0) | (rasterizerDiscard ? 128 : 0);
+	}
+
+	/** Whether only a part of the target is drawn to. */
+	public static boolean isClipped() {
+		return scissorTest || stencilTest;
+	}
+
 	private static void draw(int mode, int count, int instances, Runnable command) {
 		draws++;
+		DrawList.drawing();
 		VertexLayout layout = vertexArray.layout();
 		if (Feedback.active()) Feedback.draw(vertexArray, mode, count, instances, command);
 		if (!Draws.prepare(layout, mode, true)) return;

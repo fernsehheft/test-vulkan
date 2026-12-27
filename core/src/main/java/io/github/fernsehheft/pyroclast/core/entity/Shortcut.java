@@ -19,7 +19,9 @@ public enum Shortcut {
 	/** Lets other cores read the data of ticking blocks ahead. Only in 1.20.1, and off until it has proven itself. */
 	HELPER_CORES("helperCores", "Helper Cores", "Other cores of the processor fetch the data of machines and other working blocks from memory ahead of time. It is measured while you play and pauses if it does not help. Needs at least 4 cores.", false),
 	/** Writes particles straight to memory. */
-	FAST_PARTICLES("fastParticles", "Fast Particles", "Prepares particles for the graphics card with less work for the processor. Switch it off if particles look wrong.");
+	FAST_PARTICLES("fastParticles", "Fast Particles", "Prepares particles for the graphics card with less work for the processor. Switch it off if particles look wrong."),
+	/** Repeats the draws of parts of the HUD instead of running their code in every frame. Only in 1.20.1. */
+	REUSE_HUD("reuseHud", "Reuse HUD", "Works out the HUD, minimap and overlays of mods again only when they can have changed, not in every frame. Switch it off if parts of them flicker or lag behind.");
 
 	private final String key;
 	private final String name;
