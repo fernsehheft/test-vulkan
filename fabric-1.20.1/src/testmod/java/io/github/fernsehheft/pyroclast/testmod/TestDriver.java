@@ -60,6 +60,9 @@ public final class TestDriver {
 	/** Visits the menus, settings and keys of other mods instead of the usual scenes. */
 	private static final boolean TOUR = Boolean.getBoolean("testmod.tour");
 
+	/** Visits only the video settings and the shader pack menu, with the pack named by {@code testmod.menu}. */
+	private static final boolean MENU_ONLY = Boolean.getBoolean("testmod.menuonly");
+
 	interface Step {
 		/** Called every tick until it returns true. */
 		boolean run(Minecraft mc, int ticks) throws IOException;
@@ -110,7 +113,7 @@ public final class TestDriver {
 			if (TOUR && mc.level != null && t > 200) mc.setScreen(null);
 			return mc.level != null && mc.player != null && mc.screen == null;
 		});
-		if (COMMANDS == null && !TOUR || WORLD != null) landscape();
+		if (COMMANDS == null && !TOUR && !MENU_ONLY || WORLD != null) landscape();
 		if (WORLD != null) ground();
 		commands("time set 6000", "gamemode creative @s", "fill -8 150 -8 8 150 8 minecraft:grass_block",
 			"fill -4 151 6 4 154 6 minecraft:glass", "setblock -3 151 4 minecraft:chest", "setblock -1 151 4 minecraft:campfire",
@@ -129,6 +132,7 @@ public final class TestDriver {
 			ModTour.plan(mc);
 			return true;
 		});
+		else if (MENU_ONLY) menu(System.getProperty("testmod.menu"));
 		else if (COMMANDS == null) vanilla();
 		else mods();
 	}
@@ -262,7 +266,25 @@ public final class TestDriver {
 	private static void menu(String pack) {
 		video();
 		shot("menu-video");
-		press("Shader Packs...");
+		// The menu is 560 x 330 in the middle of the window: the render distance, "Apply", and then the other pages.
+		click(140, -130);
+		shot("menu-video-changed");
+		int[] distance = new int[1];
+		STEPS.add((mc, t) -> {
+			distance[0] = mc.options.renderDistance().get();
+			return true;
+		});
+		click(150, 151);
+		STEPS.add((mc, t) -> {
+			if (mc.options.renderDistance().get() == distance[0]) LOGGER.error("[testmod] the render distance was not applied");
+			mc.options.renderDistance().set(distance[0]);
+			return true;
+		});
+		click(-240, -107);
+		shot("menu-video-quality");
+		click(-240, -87);
+		shot("menu-video-details");
+		click(-240, -61);
 		shot("menu-packs");
 		press("Pack Options...");
 		shot("menu-options");
@@ -270,7 +292,7 @@ public final class TestDriver {
 		press("No Shader Pack");
 		world("menu-pack-off");
 		video();
-		press("Shader Packs...");
+		click(-240, -61);
 		press(pack);
 		world("menu-pack-on");
 	}
@@ -293,6 +315,17 @@ public final class TestDriver {
 		wait(20);
 		terrain();
 		shot(name);
+	}
+
+	/** Clicks into the open screen, measured from its middle. */
+	private static void click(int x, int y) {
+		STEPS.add((mc, t) -> {
+			double atX = mc.screen.width / 2.0 + x, atY = mc.screen.height / 2.0 + y;
+			if (!mc.screen.mouseClicked(atX, atY, 0)) LOGGER.error("[testmod] nothing to click at {}, {}", x, y);
+			else mc.screen.mouseReleased(atX, atY, 0);
+			return true;
+		});
+		wait(10);
 	}
 
 	private static void press(String label) {

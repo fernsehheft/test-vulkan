@@ -22,6 +22,8 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -242,7 +244,24 @@ public final class Harness {
         run(() -> mc.setScreen(new VideoSettingsScreen(new PauseScreen(true), mc, mc.options)));
         pause(10);
         shot(mc, "menu_video");
-        press(mc, "Shader Packs...");
+        // The menu is 560 x 330 in the middle of the window: the render distance, "Apply", and then the other pages.
+        int[] distance = new int[1];
+        run(() -> distance[0] = mc.options.renderDistance().get());
+        click(mc, 140, -130);
+        shot(mc, "menu_video_changed");
+        run(() -> {
+            if (mc.options.renderDistance().get() != distance[0]) LOGGER.error("The render distance changed before it was applied");
+        });
+        click(mc, 150, 151);
+        run(() -> {
+            if (mc.options.renderDistance().get() == distance[0]) LOGGER.error("The render distance was not applied");
+            mc.options.renderDistance().set(distance[0]);
+        });
+        click(mc, -240, -107);
+        shot(mc, "menu_video_quality");
+        click(mc, -240, -87);
+        shot(mc, "menu_video_details");
+        click(mc, -240, -61);
         shot(mc, "menu_packs");
         press(mc, "Pack Options...");
         shot(mc, "menu_options");
@@ -254,6 +273,16 @@ public final class Harness {
         run(() -> Shaders.select(Shaders.library().selected(), true));
         settle(mc);
         shot(mc, "menu_pack_on");
+    }
+
+    /** Clicks into the open screen, measured from its middle. */
+    private static void click(Minecraft mc, int x, int y) {
+        run(() -> {
+            MouseButtonEvent event = new MouseButtonEvent(mc.screen.width / 2.0 + x, mc.screen.height / 2.0 + y, new MouseButtonInfo(0, 0));
+            if (!mc.screen.mouseClicked(event, false)) LOGGER.error("Nothing to click at {}, {}", x, y);
+            else mc.screen.mouseReleased(event);
+        });
+        pause(10);
     }
 
     private static void press(Minecraft mc, String label) {

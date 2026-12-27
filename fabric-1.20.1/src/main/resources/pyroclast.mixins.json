@@ -13,12 +13,14 @@
     "GlDebugMixin",
     "LevelRendererMixin",
     "MinecraftMixin",
+    "OptionInstanceAccessor",
+    "OptionsSubScreenAccessor",
     "RebuildTaskMixin",
     "RenderChunkMixin",
     "RenderChunkRegionMixin",
     "RenderTargetMixin",
     "TimerQueryMixin",
-    "VideoSettingsScreenMixin",
+    "TooltipAccessor",
     "WindowMixin"
   ],
   "injectors": { "defaultRequire": 1 }

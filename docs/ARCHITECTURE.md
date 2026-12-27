@@ -40,6 +40,14 @@ Each mod decides which program draws what (`PackSession` in 1.21.11,
 `PackPrograms` in 1.20.1). If a pack fails, the world is drawn without it and
 the reason appears in the chat and the log.
 
+## Video settings
+
+`core/settings` has the layout, drawing and input of the settings screen, without
+Minecraft classes. In each mod `VideoScreen` lists the pages and `GameSetting`
+connects a line to an option of the game. `Minecraft.setScreen` swaps the game's
+`VideoSettingsScreen` for it, so subclasses made by other mods stay as they are,
+but options that mods add to the original screen do not appear.
+
 ## Minecraft 1.21.11
 
 This version renders through an internal GPU abstraction (`GpuDevice`,

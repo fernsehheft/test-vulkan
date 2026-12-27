@@ -4,6 +4,13 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## Unreleased
+
+- Options, Video Settings now opens Pyroclast's own screen, with all of the
+  game's video settings, an explanation for each, and Shader Packs. Changes are
+  used after pressing Apply or when leaving the screen, and Undo takes them back.
+  Options that other mods add to the original screen do not appear in it.
+
 ## 0.3.1
 
 - 1.21.11: Higher frame rate, above all with many visible chunks. The terrain is

@@ -16,6 +16,12 @@ engine is written from scratch and contains no code from other Vulkan mods.
 The mods are on the [releases page](https://github.com/fernsehheft/test-vulkan/releases/latest).
 [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
+## Video settings
+
+Options, Video Settings opens Pyroclast's own screen with all of the game's video
+settings. Changes are used after pressing Apply or when leaving the screen, and
+Undo takes them back. A right click goes to the previous value.
+
 ## Shader packs
 
 Packs in the OptiFine/Iris format can be used without Sodium or Iris:
