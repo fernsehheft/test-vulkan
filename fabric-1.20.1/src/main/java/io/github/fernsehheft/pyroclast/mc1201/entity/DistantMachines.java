@@ -68,6 +68,8 @@ public final class DistantMachines {
 	private static Level waitingIn;
 	private static int done;
 	private static boolean working;
+	/** How long ago the tick was that is being caught up on. */
+	private static long lateness;
 
 	private DistantMachines() {}
 
@@ -137,6 +139,16 @@ public final class DistantMachines {
 			waitingIn = level;
 		}
 		waiting.add(block);
+	}
+
+	/** Makes the client's level show the time a step belongs to, because many blocks do something at certain times only. */
+	public static void setLateness(long ticks) {
+		lateness = ticks;
+	}
+
+	/** The time for whoever asks on the client. Other threads must not see that a block catches up. */
+	public static long timeSeen(long time) {
+		return lateness != 0 && Minecraft.getInstance().isSameThread() ? time - lateness : time;
 	}
 
 	/** Whether a block is working because it was its turn in {@link #work}. */

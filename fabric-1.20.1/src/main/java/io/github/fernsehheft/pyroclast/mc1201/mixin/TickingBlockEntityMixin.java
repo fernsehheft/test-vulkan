@@ -36,6 +36,9 @@ abstract class TickingBlockEntityMixin {
 	private boolean pyroclast$plain;
 	@Unique
 	private byte pyroclast$missed;
+	/** The time of the last step it did or missed. */
+	@Unique
+	private long pyroclast$last;
 	// Kept here, because reading them from the block entity is what takes so long.
 	@Unique
 	private BlockPos pyroclast$pos;
@@ -67,6 +70,7 @@ abstract class TickingBlockEntityMixin {
 		long time = pyroclast$level.getGameTime();
 		int interval = Shortcut.FAST_MACHINES.isEnabled() ? DistantMachines.interval(pyroclast$kind, pyroclast$pos, time) : 0;
 		pyroclast$missed++;
+		pyroclast$last = time;
 		if (interval <= 1) pyroclast$work(interval == 1);
 		else if (DistantMachines.isTurn(pyroclast$pos, time, interval)) DistantMachines.later((TickingBlockEntity) this, pyroclast$level);
 	}
@@ -78,8 +82,13 @@ abstract class TickingBlockEntityMixin {
 		int before = DistantMachines.effects();
 		pyroclast$plain = true;
 		try {
-			for (int i = 0; i < steps; i++) tick();
+			long late = steps == 0 ? 0 : pyroclast$level.getGameTime() - pyroclast$last;
+			for (int left = steps - 1; left >= 0; left--) {
+				DistantMachines.setLateness(late + left);
+				tick();
+			}
 		} finally {
+			DistantMachines.setLateness(0);
 			pyroclast$plain = false;
 		}
 		if (watch) DistantMachines.watched(pyroclast$kind, before);

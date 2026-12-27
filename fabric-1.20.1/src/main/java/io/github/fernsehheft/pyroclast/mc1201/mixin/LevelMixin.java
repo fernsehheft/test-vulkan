@@ -1,5 +1,6 @@
 package io.github.fernsehheft.pyroclast.mc1201.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -21,6 +22,11 @@ abstract class LevelMixin {
 	@Inject(method = "tickBlockEntities", at = @At("HEAD"))
 	private void pyroclast$finishWaiting(CallbackInfo ci) {
 		if (isClientSide) DistantMachines.work((Level) (Object) this, 1);
+	}
+
+	@ModifyReturnValue(method = "getGameTime", at = @At("RETURN"))
+	private long pyroclast$timeOfStep(long time) {
+		return isClientSide ? DistantMachines.timeSeen(time) : time;
 	}
 
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
