@@ -38,6 +38,8 @@ import net.minecraft.sounds.SoundEvents;
 public final class VideoScreen extends Screen implements SettingsMenu.Host {
 	private final Screen parent;
 	private final SettingsMenu menu;
+	/** Read from the disk when the screen opens, because the menu asks for the active pack in every frame. */
+	private List<String> packs = List.of();
 	private static final ResourceLocation BLUR = new ResourceLocation("shaders/post/blur.json");
 
 	private final PanoramaRenderer panorama = new PanoramaRenderer(TitleScreen.CUBE_MAP);
@@ -107,12 +109,12 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				Shortcut.GROUP_ENTITIES.setting(),
 				Shortcut.FAST_MACHINES.setting(),
 				Shortcut.FAST_PARTICLES.setting());
-		menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
+		menu.link("Shader Packs", this::activePack, () -> mc.setScreen(new ShaderScreen(this)));
 	}
 
-	private static String activePack() {
+	private String activePack() {
 		PackLibrary library = Shaders.library();
-		return library.isEnabled() && library.names().contains(library.selected()) ? library.selected() : "";
+		return library.isEnabled() && packs.contains(library.selected()) ? library.selected() : "";
 	}
 
 	/** Asks before the best graphics are switched on, if the game knows of problems with the graphics card. */
@@ -203,6 +205,7 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 
 	@Override
 	protected void init() {
+		packs = Shaders.library().names();
 		updateBlur();
 	}
 
