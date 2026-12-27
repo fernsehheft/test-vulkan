@@ -37,6 +37,8 @@ public final class HudParts {
 	private static final long SMOOTH_NANOS = 1_000_000_000L / SMOOTH_PER_SECOND;
 	/** Also bounds the age while the game is paused and has no ticks. */
 	private static final long MAX_NANOS = 100_000_000L;
+	/** With frames that are longer than this, nearly every one comes after a tick and needs new draws. */
+	private static final long SLOW_FRAME_NANOS = 35_000_000L;
 	/** How often to look whether parts that changed in every frame still do. */
 	private static final long PROBE_NANOS = 250_000_000L;
 	private static final long FOLLOWING_NANOS = 2_000_000_000L;
@@ -179,7 +181,7 @@ public final class HudParts {
 			return false;
 		}
 		// Recording is not worth it if the next frame needs new draws anyway.
-		boolean shortLived = !draws || part.isChanging() && frameNanos * 3 / 2 > SMOOTH_NANOS || follows;
+		boolean shortLived = !draws || frameNanos > SLOW_FRAME_NANOS || part.isChanging() && frameNanos * 3 / 2 > SMOOTH_NANOS || follows;
 		if (now < part.liveUntil || part.valid && shortLived && now - part.recordedAt < PROBE_NANOS) {
 			part.lives++;
 			return true;
