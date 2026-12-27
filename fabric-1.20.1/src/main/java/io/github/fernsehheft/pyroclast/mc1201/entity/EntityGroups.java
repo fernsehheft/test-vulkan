@@ -5,13 +5,13 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.core.gl.VkGl;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BeaconRenderer;
 
 /**
  * Collects what entities draw, so that all that looks alike is drawn at once. The game draws whenever the texture
@@ -19,8 +19,8 @@ import net.minecraft.client.renderer.RenderType;
  *
  * <p>The layers of one entity have to stay in order, because later ones cover earlier ones at the same depth. So the
  * first texture of every entity is in the first round of groups, the second one in the second round, and so on. From
- * the first translucent layer of an entity on, everything goes to a list that is drawn after all rounds and keeps the
- * order of the game.
+ * the first translucent layer of an entity on, everything goes to a list that is drawn after all rounds. There, a layer
+ * joins an earlier one that looks alike, but never one from before the previous layer of the same entity.
  */
 public final class EntityGroups {
 	private static final int ROUNDS = 8;
@@ -29,7 +29,7 @@ public final class EntityGroups {
 
 	private final List<Map<RenderType, BufferBuilder>> rounds = new ArrayList<>();
 	private final List<Batch> ordered = new ArrayList<>();
-	private final ArrayDeque<BufferBuilder> unused = new ArrayDeque<>();
+	private final BufferPool unused = new BufferPool();
 	/** The groups in use while the world is drawn, otherwise null. */
 	private static EntityGroups world;
 
@@ -51,6 +51,10 @@ public final class EntityGroups {
 	private int drawsBefore;
 	private int round;
 	private boolean afterTranslucent;
+	/** Where in the list the last layer of the current entity is. */
+	private int position;
+	/** Whether the order of the layers does not matter: a beam is solid, and its glow covers it. */
+	private boolean loose;
 	private RenderType currentType;
 	private BufferBuilder current;
 
@@ -79,7 +83,9 @@ public final class EntityGroups {
 		if (!inLevel) return;
 		if (depth == 0) {
 			round = -1;
+			position = 0;
 			afterTranslucent = false;
+			loose = learning && renderer instanceof BeaconRenderer;
 			currentType = null;
 		}
 		if (depth == foreignAt.length) {
@@ -124,6 +130,11 @@ public final class EntityGroups {
 		if (type == currentType && type.canConsolidateConsecutiveGeometry()) return current;
 		pending = true;
 		currentType = type;
+		if (loose) {
+			round = -1;
+			position = 0;
+			afterTranslucent = false;
+		}
 		if (!afterTranslucent && round < ROUNDS - 1 && ((GroupedType) type).pyroclast$grouping() == GroupedType.Grouping.ANY_ORDER) {
 			Map<RenderType, BufferBuilder> groups = rounds.get(++round);
 			current = groups.get(type);
@@ -131,21 +142,28 @@ public final class EntityGroups {
 			return current;
 		}
 		afterTranslucent = true;
-		Batch last = ordered.isEmpty() ? null : ordered.get(ordered.size() - 1);
-		if (last != null && last.type == type && type.canConsolidateConsecutiveGeometry()) return current = last.builder;
+		if (type.canConsolidateConsecutiveGeometry()) {
+			for (int i = learning ? position : Math.max(0, ordered.size() - 1); i < ordered.size(); i++) {
+				if (ordered.get(i).type != type) continue;
+				position = i;
+				return current = ordered.get(i).builder;
+			}
+		}
+		position = ordered.size();
 		current = begin(type);
 		ordered.add(new Batch(type, current));
 		return current;
 	}
 
 	private BufferBuilder begin(RenderType type) {
-		BufferBuilder builder = unused.poll();
-		if (builder == null) {
-			builder = new BufferBuilder(1024);
-			((CompactBuffer) builder).pyroclast$growSlowly();
-		}
+		BufferBuilder builder = unused.take(((GroupedType) type).pyroclast$isMuch());
 		builder.begin(type.mode(), type.format());
 		return builder;
+	}
+
+	/** How much memory is kept for the next frame. */
+	public long keptBytes() {
+		return unused.bytes();
 	}
 
 	/** Draws everything that is waiting. */
@@ -161,13 +179,15 @@ public final class EntityGroups {
 		ordered.clear();
 		// What the current entity still draws comes after all of this.
 		round = -1;
+		position = 0;
 		afterTranslucent = false;
 	}
 
 	private void draw(RenderType type, BufferBuilder builder) {
+		((GroupedType) type).pyroclast$setMuch(BufferPool.isMuch(builder));
 		beginBufferDraw();
 		type.end(builder, RenderSystem.getVertexSorting());
 		endBufferDraw();
-		unused.add(builder);
+		unused.give(builder);
 	}
 }

@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory;
  * With {@code testmod.tour=true} it is the tour of {@link ModTour}, also in a flat world.
  */
 public final class TestDriver {
-	private static final Logger LOGGER = LoggerFactory.getLogger("testmod");
+	static final Logger LOGGER = LoggerFactory.getLogger("testmod");
 	private static final Path OUT = Path.of(System.getProperty("testmod.out", "test-output"));
 	private static final double SECONDS = Double.parseDouble(System.getProperty("testmod.seconds", "5"));
 	private static final String COMMANDS = System.getProperty("testmod.commands");
@@ -517,11 +517,20 @@ public final class TestDriver {
 		});
 	}
 
+	private static final long[] blockTicks = new long[4096];
+	private static int blockTickCount;
+
+	/** How long all blocks that work took in one tick of the client. */
+	public static void blocksTicked(long nanos) {
+		if (measuring && blockTickCount < blockTicks.length) blockTicks[blockTickCount++] = nanos;
+	}
+
 	static void measure(String name) {
 		if (SECONDS <= 0) return;
 		STEPS.add((mc, t) -> {
 			if (t == 0) {
 				frameCount = 0;
+				blockTickCount = 0;
 				lastFrame = 0;
 				measuring = true;
 			}
@@ -530,8 +539,11 @@ public final class TestDriver {
 			long[] sorted = Arrays.copyOf(frames, frameCount);
 			Arrays.sort(sorted);
 			double total = Arrays.stream(sorted).sum() / 1e9;
-			String line = String.format(Locale.ROOT, "%s: %.1f fps average, %.2f ms median, %.2f ms 99th percentile, %d frames, sections %s",
+			long[] ticks = Arrays.copyOf(blockTicks, blockTickCount);
+			Arrays.sort(ticks);
+			String line = String.format(Locale.ROOT, "%s: %.1f fps average, %.2f ms median, %.2f ms 99th percentile, %d frames, blocks tick %.2f ms median, sections %s",
 				name, frameCount / total, sorted[frameCount / 2] / 1e6, sorted[(int) (frameCount * 0.99)] / 1e6, frameCount,
+				ticks.length == 0 ? 0 : ticks[ticks.length / 2] / 1e6,
 				mc.levelRenderer.getChunkStatistics());
 			results.append(line).append('\n');
 			LOGGER.info("[testmod] {}", line);

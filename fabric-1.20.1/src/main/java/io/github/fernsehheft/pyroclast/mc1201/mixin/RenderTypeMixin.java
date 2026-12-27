@@ -10,6 +10,18 @@ import org.spongepowered.asm.mixin.Unique;
 abstract class RenderTypeMixin implements GroupedType {
 	@Unique
 	private Grouping pyroclast$grouping;
+	@Unique
+	private boolean pyroclast$much;
+
+	@Override
+	public boolean pyroclast$isMuch() {
+		return pyroclast$much;
+	}
+
+	@Override
+	public void pyroclast$setMuch(boolean much) {
+		pyroclast$much = much;
+	}
 
 	@Override
 	public Grouping pyroclast$grouping() {

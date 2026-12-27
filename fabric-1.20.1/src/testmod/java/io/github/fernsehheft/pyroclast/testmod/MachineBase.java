@@ -22,12 +22,17 @@ final class MachineBase {
 		}
 		TestDriver.wait(300);
 		boolean pyroclast = FabricLoader.getInstance().isModLoaded("pyroclast");
-		for (int i = 1; i <= 3; i++) {
+		for (int i = 1; i <= 4; i++) {
 			for (int part = 0; part < (pyroclast ? 3 : 1); part++) {
 				boolean groups = part > 0;
 				boolean ticks = part > 1;
 				if (pyroclast) TestDriver.step((mc, t) -> {
-					Switches.set(groups, ticks);
+					try {
+						Switches.set(groups, ticks);
+					} catch (LinkageError e) {
+						// An older version is tested, which has no such switches.
+						TestDriver.LOGGER.info("[testmod] no switches: {}", e.toString());
+					}
 					return true;
 				});
 				TestDriver.wait(40);

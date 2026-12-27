@@ -12,4 +12,9 @@ public interface GroupedType {
 	}
 
 	Grouping pyroclast$grouping();
+
+	/** Whether there was much to draw with it the last time. */
+	boolean pyroclast$isMuch();
+
+	void pyroclast$setMuch(boolean much);
 }

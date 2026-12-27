@@ -46,6 +46,23 @@ abstract class BufferBuilderMixin extends DefaultedVertexConsumer implements Blo
 		pyroclast$compact = true;
 	}
 
+	@Override
+	public int pyroclast$capacity() {
+		return buffer.capacity();
+	}
+
+	@Override
+	public int pyroclast$used() {
+		return vertices * format.getVertexSize();
+	}
+
+	@Override
+	public void pyroclast$free() {
+		// The game takes the memory from this allocator, see MemoryTracker.
+		if (buffer != null) MemoryUtil.getAllocator(false).free(MemoryUtil.memAddress0(buffer));
+		buffer = null;
+	}
+
 	@ModifyVariable(method = "ensureCapacity", at = @At("HEAD"), argsOnly = true)
 	private int pyroclast$remember(int bytes) {
 		pyroclast$needed = bytes;

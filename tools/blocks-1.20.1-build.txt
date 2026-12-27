@@ -1,0 +1,244 @@
+time set 6000
+gamerule sendCommandFeedback false
+gamemode creative @s
+forceload add -48 -112 48 48
+kill @e[type=!player]
+fill -40 150 -8 40 150 40 minecraft:smooth_stone
+fill -40 150 -100 40 150 -45 minecraft:smooth_stone
+fill -30 151 1 30 151 1 minecraft:chest[facing=north]
+fill -30 151 3 30 151 3 minecraft:ender_chest[facing=north]
+fill -30 151 5 30 151 5 minecraft:oak_sign[rotation=8]
+fill -30 151 7 30 151 7 minecraft:campfire
+fill -30 151 9 30 151 9 minecraft:red_banner[rotation=8]
+fill -30 151 11 30 151 11 minecraft:bell
+fill -30 151 13 30 151 13 minecraft:enchanting_table
+fill -30 151 15 30 151 15 minecraft:shulker_box
+fill -30 151 17 30 151 17 minecraft:conduit
+fill -30 151 19 30 151 19 minecraft:spawner
+fill -30 151 21 30 151 21 minecraft:oak_hanging_sign[rotation=8]
+fill -30 151 23 30 151 23 minecraft:skeleton_skull[rotation=8]
+fill -30 151 25 30 151 25 minecraft:decorated_pot
+fill -30 151 27 30 151 27 minecraft:brewing_stand
+fill -30 151 29 30 151 29 minecraft:lectern
+fill -40 151 -98 40 151 -94 minecraft:campfire
+fill -40 153 -98 40 153 -94 minecraft:campfire
+fill -40 151 -90 40 151 -86 minecraft:ender_chest
+fill -40 153 -90 40 153 -86 minecraft:ender_chest
+fill -40 151 -82 40 151 -78 minecraft:chest
+fill -40 153 -82 40 153 -78 minecraft:chest
+fill -40 151 -74 40 151 -70 minecraft:bell
+fill -40 153 -74 40 153 -70 minecraft:bell
+fill -40 151 -66 40 151 -62 minecraft:shulker_box
+fill -40 153 -66 40 153 -62 minecraft:shulker_box
+fill -40 151 -58 40 151 -54 minecraft:enchanting_table
+fill -40 153 -58 40 153 -54 minecraft:enchanting_table
+summon minecraft:cow -30.0 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -27.6 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -25.2 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken -22.8 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager -20.4 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -18.0 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -15.6 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -13.2 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse -10.8 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf -8.4 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -6.0 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -3.6 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -1.2 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 1.2 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 3.6 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie 6.0 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 8.4 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper 10.8 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 13.2 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 15.6 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow 18.0 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig 20.4 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep 22.8 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 25.2 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 27.6 151 32.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -30.0 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -27.6 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -25.2 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse -22.8 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf -20.4 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -18.0 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -15.6 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -13.2 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken -10.8 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager -8.4 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -6.0 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -3.6 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -1.2 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 1.2 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 3.6 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow 6.0 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig 8.4 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep 10.8 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 13.2 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 15.6 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie 18.0 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 20.4 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper 22.8 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 25.2 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 27.6 151 33.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -30.0 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -27.6 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -25.2 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken -22.8 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager -20.4 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -18.0 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -15.6 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -13.2 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse -10.8 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf -8.4 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -6.0 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -3.6 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -1.2 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 1.2 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 3.6 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie 6.0 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 8.4 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper 10.8 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 13.2 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 15.6 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow 18.0 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig 20.4 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep 22.8 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 25.2 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 27.6 151 34.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -30.0 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -27.6 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -25.2 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse -22.8 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf -20.4 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -18.0 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -15.6 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -13.2 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken -10.8 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager -8.4 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -6.0 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -3.6 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -1.2 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 1.2 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 3.6 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow 6.0 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig 8.4 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep 10.8 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 13.2 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 15.6 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie 18.0 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 20.4 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper 22.8 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 25.2 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 27.6 151 35.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -30.0 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -27.6 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -25.2 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken -22.8 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager -20.4 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -18.0 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -15.6 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -13.2 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse -10.8 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf -8.4 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -6.0 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -3.6 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -1.2 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 1.2 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 3.6 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie 6.0 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 8.4 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper 10.8 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 13.2 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 15.6 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow 18.0 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig 20.4 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep 22.8 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 25.2 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 27.6 151 37.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -30.0 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -27.6 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -25.2 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse -22.8 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf -20.4 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow -18.0 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig -15.6 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep -13.2 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken -10.8 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager -8.4 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie -6.0 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton -3.6 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper -1.2 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 1.2 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 3.6 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:cow 6.0 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:pig 8.4 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:sheep 10.8 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:chicken 13.2 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:villager 15.6 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:zombie 18.0 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 20.4 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:creeper 22.8 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:horse 25.2 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:wolf 27.6 151 38.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}
+summon minecraft:item_frame -30 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -29 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -28 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -27 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -26 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -25 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -24 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -23 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -22 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -21 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -20 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -19 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -18 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -17 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -16 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -15 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -14 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -13 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -12 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -11 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -10 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -9 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -8 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -7 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -6 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -5 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame -4 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame -3 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame -2 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame -1 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 0 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 1 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 2 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 3 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 4 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 5 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 6 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 7 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 8 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 9 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 10 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 11 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 12 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 13 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 14 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 15 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 16 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 17 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 18 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 19 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 20 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 21 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 22 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 23 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 24 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 25 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
+summon minecraft:item_frame 26 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:clock",Count:1b}}
+summon minecraft:item_frame 27 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:compass",Count:1b}}
+summon minecraft:item_frame 28 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:diamond_sword",Count:1b}}
+summon minecraft:item_frame 29 151 0 {Facing:1b,Fixed:1b,Item:{id:"minecraft:bread",Count:1b}}
