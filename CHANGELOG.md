@@ -4,6 +4,32 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.3.0
+
+- Shader packs in the OptiFine/Iris format now work, without Sodium or Iris.
+  Open Options, Video Settings, Shader Packs, drop the pack's zip file onto the
+  window and click it. Pack Options changes its settings.
+- If a pack cannot be used, the world is drawn without it, and the reason appears
+  in the chat and the log.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Known limits:**
+
+- Packs cannot tell kinds of mobs, chests and held items apart yet, so special
+  effects for single ones, such as glowing eyes, are missing.
+- Fabulous graphics are not used while a pack is active.
+- Other renderer mods such as Sodium or Iris do not work together with it.
+- OpenGL calls of mods: see 0.2.0.
+
+**Tested** on an NVIDIA RTX 3060 under Windows, not on AMD or Intel graphics
+cards: BSL 10.1.10 and Complementary Reimagined 5.10.1 on both versions,
+Complementary Unbound 5.10.1 on 1.21.11. Not tested: other packs, packs together
+with other mods, and long play sessions.
+
 ## 0.2.1
 
 - 1.21.11: Fixed a crash on startup with MaLiLib and other mods that ask for the
