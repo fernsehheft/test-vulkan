@@ -1,11 +1,15 @@
 package io.github.fernsehheft.pyroclast.mc1201.entity;
 
+import io.github.fernsehheft.pyroclast.core.entity.DataFetcher;
+import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -71,7 +75,39 @@ public final class DistantMachines {
 	/** How long ago the tick was that is being caught up on. */
 	private static long lateness;
 
+	private static final DataFetcher TICK = new DataFetcher("blocks in a tick");
+	private static final DataFetcher LATER = new DataFetcher("blocks that waited");
+	private static int ticked;
+	private static long now;
+
+	static {
+		// Of the game itself, only what belongs to a single block is worth following.
+		DataFetcher.setShared(type -> BlockEntity.class.isAssignableFrom(type) || type.getName().startsWith("net.minecraft.") && type != ItemStack.class);
+	}
+
 	private DistantMachines() {}
+
+	/** Called before all blocks work, and {@link #endTick} after it. */
+	public static void beginTick(List<TickingBlockEntity> blocks, Level level) {
+		now = level.getGameTime();
+		if (now != preparedFor) prepare(now);
+		ticked = 0;
+		TICK.start(blocks, 0, blocks.size(), block -> block instanceof BlockWork work ? work.pyroclast$worksNow() : null);
+	}
+
+	public static void endTick() {
+		TICK.stop();
+	}
+
+	/** Called for every block in a tick. */
+	public static void tickedOne() {
+		DataFetcher.at(++ticked);
+	}
+
+	/** Whether a block works in the current tick and not later. Only reads, for {@link BlockWork}. */
+	public static boolean worksNow(Kind kind, BlockPos pos) {
+		return !Shortcut.FAST_MACHINES.isEnabled() || now == preparedFor && interval(kind, pos, now) <= 1;
+	}
 
 	public static Kind kind(Object blockEntity) {
 		return KINDS.get(blockEntity.getClass());
@@ -163,9 +199,14 @@ public final class DistantMachines {
 			// A bit ahead of time, because the next tick may come before the next frame.
 			int until = part >= 1 ? waiting.size() : Math.min(waiting.size(), (int) (waiting.size() * (part * 1.2F + 0.1F)));
 			working = true;
+			LATER.start(waiting, done, until, block -> block instanceof BlockWork work ? work.pyroclast$blockEntity() : null);
 			try {
-				while (done < until) waiting.get(done++).tick();
+				while (done < until) {
+					DataFetcher.at(done);
+					waiting.get(done++).tick();
+				}
 			} finally {
+				LATER.stop();
 				working = false;
 			}
 			if (done < waiting.size()) return;

@@ -24,12 +24,13 @@ final class MachineBase {
 		TestDriver.wait(300);
 		boolean pyroclast = FabricLoader.getInstance().isModLoaded("pyroclast");
 		for (int i = 1; i <= 4; i++) {
-			for (int part = 0; part < (pyroclast ? 3 : 1); part++) {
+			for (int part = 0; part < (pyroclast ? 4 : 1); part++) {
 				boolean groups = part > 0;
 				boolean ticks = part > 1;
+				boolean helpers = part > 2;
 				if (pyroclast) TestDriver.step((mc, t) -> {
 					try {
-						Switches.set(groups, ticks);
+						Switches.set(groups, ticks, helpers);
 					} catch (LinkageError e) {
 						// An older version is tested, which has no such switches.
 						TestDriver.LOGGER.info("[testmod] no switches: {}", e.toString());
@@ -37,7 +38,7 @@ final class MachineBase {
 					return true;
 				});
 				TestDriver.wait(40);
-				String name = "machines" + (pyroclast ? part == 0 ? "-old" : part == 1 ? "-grouped" : "-all" : "");
+				String name = "machines" + (pyroclast ? part == 0 ? "-old" : part == 1 ? "-grouped" : part == 2 ? "-all" : "-helpers" : "");
 				if (i == 1) TestDriver.shot(name);
 				TestDriver.measure(name + "-" + i);
 			}
@@ -46,10 +47,11 @@ final class MachineBase {
 
 	/** Apart, because these classes are missing when the game draws with OpenGL. */
 	private static final class Switches {
-		static void set(boolean groups, boolean ticks) {
+		static void set(boolean groups, boolean ticks, boolean helpers) {
 			EntityGroups.learning = groups;
 			Shortcut.FAST_MACHINES.setEnabled(ticks);
 			DistantMachines.enabled = ticks;
+			Shortcut.HELPER_CORES.setEnabled(helpers);
 		}
 	}
 }

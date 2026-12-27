@@ -106,6 +106,7 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
 				Shortcut.FAST_MODELS.setting(),
 				Shortcut.GROUP_ENTITIES.setting(),
 				Shortcut.FAST_MACHINES.setting(),
+				Shortcut.HELPER_CORES.setting(),
 				Shortcut.FAST_PARTICLES.setting());
 		menu.link("Shader Packs", VideoScreen::activePack, () -> mc.setScreen(new ShaderScreen(this)));
 	}

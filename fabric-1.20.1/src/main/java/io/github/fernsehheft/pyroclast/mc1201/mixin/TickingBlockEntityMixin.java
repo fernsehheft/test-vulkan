@@ -3,6 +3,7 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
+import io.github.fernsehheft.pyroclast.mc1201.entity.BlockWork;
 import io.github.fernsehheft.pyroclast.mc1201.entity.DistantMachines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -23,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the cache of the processor. The block entity knows the state too. The server keeps the game's own way.
  */
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
-abstract class TickingBlockEntityMixin {
+abstract class TickingBlockEntityMixin implements BlockWork {
 	@Shadow
 	@Final
 	private BlockEntity blockEntity;
@@ -67,12 +68,26 @@ abstract class TickingBlockEntityMixin {
 			pyroclast$work(true);
 			return;
 		}
+		DistantMachines.tickedOne();
 		long time = pyroclast$level.getGameTime();
 		int interval = Shortcut.FAST_MACHINES.isEnabled() ? DistantMachines.interval(pyroclast$kind, pyroclast$pos, time) : 0;
 		pyroclast$missed++;
 		pyroclast$last = time;
 		if (interval <= 1) pyroclast$work(interval == 1);
 		else if (DistantMachines.isTurn(pyroclast$pos, time, interval)) DistantMachines.later((TickingBlockEntity) this, pyroclast$level);
+	}
+
+	@Override
+	public Object pyroclast$worksNow() {
+		if (pyroclast$plain) return null;
+		DistantMachines.Kind kind = pyroclast$kind;
+		BlockPos pos = pyroclast$pos;
+		return kind == null || pos == null || DistantMachines.worksNow(kind, pos) ? blockEntity : null;
+	}
+
+	@Override
+	public Object pyroclast$blockEntity() {
+		return blockEntity;
 	}
 
 	@Unique
