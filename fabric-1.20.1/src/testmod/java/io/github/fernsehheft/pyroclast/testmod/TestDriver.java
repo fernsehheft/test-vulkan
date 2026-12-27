@@ -278,6 +278,7 @@ public final class TestDriver {
 		STEPS.add((mc, t) -> {
 			if (mc.options.renderDistance().get() == distance[0]) LOGGER.error("[testmod] the render distance was not applied");
 			mc.options.renderDistance().set(distance[0]);
+			mc.options.save();
 			return true;
 		});
 		click(-240, -107);

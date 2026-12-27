@@ -4,12 +4,24 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
-## Unreleased
+## 0.4.0
 
 - Options, Video Settings now opens Pyroclast's own screen, with all of the
   game's video settings, an explanation for each, and Shader Packs. Changes are
   used after pressing Apply or when leaving the screen, and Undo takes them back.
   Options that other mods add to the original screen do not appear in it.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Tested** in both versions on one computer (RTX 3060, Windows), without other
+mods: all pages of the new screen, changing and applying the render distance, and
+the way to the shader packs. Not tested in the game: every single setting,
+fullscreen, and the screen together with other mods.
+
+**Known limits:** see 0.3.0.
 
 ## 0.3.1
 

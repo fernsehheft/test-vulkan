@@ -256,6 +256,7 @@ public final class Harness {
         run(() -> {
             if (mc.options.renderDistance().get() == distance[0]) LOGGER.error("The render distance was not applied");
             mc.options.renderDistance().set(distance[0]);
+            mc.options.save();
         });
         click(mc, -240, -107);
         shot(mc, "menu_video_quality");
