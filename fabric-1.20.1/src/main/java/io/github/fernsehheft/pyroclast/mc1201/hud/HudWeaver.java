@@ -16,6 +16,7 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import org.spongepowered.asm.mixin.transformer.ext.Extensions;
@@ -40,10 +41,15 @@ public final class HudWeaver implements IExtension {
 
 	/** Has to be called before the game's classes are loaded. */
 	public static void register() {
-		Extensions extensions = (Extensions) ((IMixinTransformer) MixinEnvironment.getCurrentEnvironment().getActiveTransformer()).getExtensions();
-		extensions.add(new HudWeaver());
-		// Extensions only take part once they are selected, which has already happened for this phase.
-		extensions.select(MixinEnvironment.getCurrentEnvironment());
+		try {
+			Extensions extensions = (Extensions) ((IMixinTransformer) MixinEnvironment.getCurrentEnvironment().getActiveTransformer()).getExtensions();
+			extensions.add(new HudWeaver());
+			// Extensions only take part once they are selected, which has already happened for this phase.
+			extensions.select(MixinEnvironment.getCurrentEnvironment());
+		} catch (RuntimeException | LinkageError e) {
+			// These are inner parts of Mixin, which another loader or version may have changed. The game can do without.
+			LoggerFactory.getLogger("Pyroclast").warn("Most of the HUD is drawn without reuse", e);
+		}
 	}
 
 	@Override
