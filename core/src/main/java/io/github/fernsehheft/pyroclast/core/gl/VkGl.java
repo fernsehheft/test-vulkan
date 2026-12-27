@@ -1127,6 +1127,21 @@ public final class VkGl {
 		return draws;
 	}
 
+	/** Identifies what is drawn to. */
+	public static Object drawTarget() {
+		return drawFramebuffer;
+	}
+
+	/** State that applies to all draws, whatever they look like. */
+	public static int drawFlags() {
+		return colorMask | (polygonOffset ? 16 : 0) | (wireframe ? 32 : 0) | (logicOpEnabled ? 64 : 0) | (rasterizerDiscard ? 128 : 0);
+	}
+
+	/** Whether only a part of the target is drawn to. */
+	public static boolean isClipped() {
+		return scissorTest || stencilTest;
+	}
+
 	private static void draw(int mode, int count, int instances, Runnable command) {
 		draws++;
 		VertexLayout layout = vertexArray.layout();

@@ -25,6 +25,7 @@
     "RenderChunkMixin",
     "RenderChunkRegionMixin",
     "RenderChunkStorageMixin",
+    "RenderSystemAccessor",
     "RenderTargetMixin",
     "RenderedBufferMixin",
     "RenderTypeMixin",

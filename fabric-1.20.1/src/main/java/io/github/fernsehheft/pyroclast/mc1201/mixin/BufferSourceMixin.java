@@ -49,14 +49,26 @@ abstract class BufferSourceMixin implements GroupingSource {
 		cir.setReturnValue(pyroclast$groups.buffer(type));
 	}
 
-	@Inject(method = {"endLastBatch", "endBatch()V"}, at = @At("HEAD"))
-	private void pyroclast$drawGroups(CallbackInfo ci) {
-		if (pyroclast$groups != null) pyroclast$groups.flush();
+	/** Whether something is in a buffer of the game that it does not keep, and so has to be drawn when it is asked for. */
+	@Unique
+	private boolean pyroclast$hasOwn() {
+		return lastState.isPresent() && !fixedBuffers.containsKey(lastState.get());
 	}
 
-	@Inject(method = "endBatch(Lnet/minecraft/client/renderer/RenderType;)V", at = @At("HEAD"))
+	@Inject(method = {"endLastBatch", "endBatch()V"}, at = @At("HEAD"), cancellable = true)
+	private void pyroclast$drawGroups(CallbackInfo ci) {
+		if (pyroclast$groups == null) return;
+		if (!pyroclast$hasOwn() && pyroclast$groups.canWait()) ci.cancel();
+		else pyroclast$groups.flush();
+	}
+
+	@Inject(method = "endBatch(Lnet/minecraft/client/renderer/RenderType;)V", at = @At("HEAD"), cancellable = true)
 	private void pyroclast$drawGroups(RenderType type, CallbackInfo ci) {
 		if (pyroclast$groups == null) return;
+		if (!fixedBuffers.containsKey(type) && !pyroclast$hasOwn() && pyroclast$groups.canWait()) {
+			ci.cancel();
+			return;
+		}
 		pyroclast$groups.beginBufferDraw();
 		if (!fixedBuffers.containsKey(type)) pyroclast$groups.flush();
 	}

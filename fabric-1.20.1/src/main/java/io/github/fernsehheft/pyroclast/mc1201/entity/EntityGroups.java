@@ -57,6 +57,9 @@ public final class EntityGroups {
 	private boolean loose;
 	private RenderType currentType;
 	private BufferBuilder current;
+	/** The state in which everything that waits is drawn. */
+	private final DrawState state = new DrawState();
+	private boolean stateKnown;
 
 	public EntityGroups() {
 		for (int i = 0; i < ROUNDS; i++) rounds.add(new LinkedHashMap<>());
@@ -66,6 +69,7 @@ public final class EntityGroups {
 		inLevel = Shortcut.GROUP_ENTITIES.isEnabled();
 		world = inLevel ? this : null;
 		depth = foreign = drawing = 0;
+		stateKnown = false;
 	}
 
 	public void endLevel() {
@@ -82,6 +86,8 @@ public final class EntityGroups {
 	public void beginEntity(Object renderer) {
 		if (!inLevel) return;
 		if (depth == 0) {
+			if (!stateKnown) state.remember();
+			stateKnown = true;
 			round = -1;
 			position = 0;
 			afterTranslucent = false;
@@ -107,6 +113,14 @@ public final class EntityGroups {
 		depth--;
 		if (foreignAt[depth] && foreign > 0) foreign--;
 		if (!KnownRenderers.isKnown(renderer)) learned.watched(renderer, VkGl.draws() - bufferDraws != drawsAt[depth]);
+	}
+
+	/**
+	 * Some renderers of mods have everything drawn as soon as they are done, which would tear all groups apart for every
+	 * single block. Whether that can wait: the renderer only fills buffers, and a later draw looks the same.
+	 */
+	public boolean canWait() {
+		return learning && pending && depth > 0 && foreign == 0 && state.isCurrent();
 	}
 
 	/** Called around everything that draws the contents of buffers. */
