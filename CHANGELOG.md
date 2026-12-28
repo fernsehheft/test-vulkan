@@ -15,9 +15,17 @@ and add a section here.
 `mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
 graphics card with Vulkan 1.3 are required, Fabric API is not. Nothing changed for 1.21.11.
 
-**Measured:** TODO
+**Measured** in the cloud, without a graphics card: processor time per vertex fell from 55
+to 112 ns to 24 to 41 ns for values written one by one, and from 72 to 11 ns for block
+models. These values vary between runs. Frame rates on a real graphics card were not
+measured.
 
-**Tested:** TODO
+**Tested** in the cloud: Both mods build and pass their unit tests. In 1.20.1, all vertex
+formats of the game give the same bytes with and without the change, apart from an unused
+padding byte. Particles with AsyncParticles, ImmediatelyFast and Create look as before.
+Before the last small change, Create machines, three groups of mods, BSL and Complementary
+were also checked. All of this ran on a software driver. Not tested: the finished files on a
+real graphics card.
 
 **Known limits:** See 0.6.4, 0.5.0 and 0.3.0.
 
