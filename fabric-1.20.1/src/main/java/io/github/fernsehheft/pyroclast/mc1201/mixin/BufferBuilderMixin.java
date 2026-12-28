@@ -3,16 +3,25 @@ package io.github.fernsehheft.pyroclast.mc1201.mixin;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferVertexConsumer;
 import com.mojang.blaze3d.vertex.DefaultedVertexConsumer;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import io.github.fernsehheft.pyroclast.core.entity.QuadSorter;
+import io.github.fernsehheft.pyroclast.core.entity.QuadWriter;
 import io.github.fernsehheft.pyroclast.core.entity.Shortcut;
 import io.github.fernsehheft.pyroclast.mc1201.entity.CompactBuffer;
 import io.github.fernsehheft.pyroclast.mc1201.entity.FastSorting;
 import io.github.fernsehheft.pyroclast.mc1201.entity.QuadMemory;
+import io.github.fernsehheft.pyroclast.mc1201.entity.VertexPlan;
 import io.github.fernsehheft.pyroclast.mc1201.shaders.BlockIdConsumer;
 import java.nio.ByteBuffer;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.core.Vec3i;
+import org.joml.Math;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 import org.spongepowered.asm.mixin.Mixin;
@@ -48,6 +57,15 @@ abstract class BufferBuilderMixin extends DefaultedVertexConsumer implements Blo
 	private Vector3f[] sortingPoints;
 	@Shadow
 	private VertexSorting sorting;
+	@Shadow
+	private VertexFormatElement currentElement;
+	@Shadow
+	private boolean fastFormat;
+	@Shadow
+	private boolean fullFormat;
+	/** How to write single values fast, or null to leave it to the game. */
+	@Unique
+	private VertexPlan pyroclast$plan;
 	@Unique
 	private int pyroclast$lightBits;
 	@Unique
@@ -87,7 +105,7 @@ abstract class BufferBuilderMixin extends DefaultedVertexConsumer implements Blo
 		target = "Lcom/mojang/blaze3d/platform/MemoryTracker;resize(Ljava/nio/ByteBuffer;I)Ljava/nio/ByteBuffer;"))
 	private int pyroclast$grow(int bytes) {
 		int old = buffer.capacity();
-		return pyroclast$compact ? Math.min(bytes, Math.max(old * 2, old + pyroclast$needed)) : bytes;
+		return pyroclast$compact ? java.lang.Math.min(bytes, java.lang.Math.max(old * 2, old + pyroclast$needed)) : bytes;
 	}
 
 	@Override
@@ -148,6 +166,116 @@ abstract class BufferBuilderMixin extends DefaultedVertexConsumer implements Blo
 	@ModifyVariable(method = "vertex(FFFFFFFFFIIFFF)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
 	private int pyroclast$markVertex(int light) {
 		return light | pyroclast$lightBits;
+	}
+
+	// ---- Single values. Each method does the same as the game's, but looks nothing up again. ----
+
+	@Inject(method = "begin", at = @At("TAIL"))
+	private void pyroclast$choosePlan(VertexFormat.Mode mode, VertexFormat format, CallbackInfo ci) {
+		pyroclast$plan = Shortcut.FAST_MODELS.isEnabled() ? VertexPlan.of(format) : null;
+	}
+
+	/** Whether the next value is of this kind. If not, the game's code ignores the value or complains. */
+	@Unique
+	private boolean pyroclast$expects(byte kind) {
+		return pyroclast$plan != null && currentElement != null && pyroclast$plan.kinds[elementIndex] == kind;
+	}
+
+	@Unique
+	private long pyroclast$address() {
+		return MemoryUtil.memAddress0(buffer) + nextElementByte;
+	}
+
+	@Unique
+	private VertexConsumer pyroclast$next() {
+		VertexPlan plan = pyroclast$plan;
+		int element = elementIndex;
+		int next = plan.next[element];
+		nextElementByte += plan.advance[element];
+		elementIndex = next;
+		currentElement = plan.elements[next];
+		if (defaultColorSet && currentElement.getUsage() == VertexFormatElement.Usage.COLOR) BufferVertexConsumer.super.color(defaultR, defaultG, defaultB, defaultA);
+		return this;
+	}
+
+	@Unique
+	private VertexConsumer pyroclast$position(float x, float y, float z) {
+		long to = pyroclast$address();
+		MemoryUtil.memPutFloat(to, x);
+		MemoryUtil.memPutFloat(to + 4, y);
+		MemoryUtil.memPutFloat(to + 8, z);
+		return pyroclast$next();
+	}
+
+	@Override
+	public VertexConsumer vertex(double x, double y, double z) {
+		if (!pyroclast$expects(VertexPlan.POSITION)) return BufferVertexConsumer.super.vertex(x, y, z);
+		return pyroclast$position((float) x, (float) y, (float) z);
+	}
+
+	@Override
+	public VertexConsumer vertex(Matrix4f pose, float x, float y, float z) {
+		if (!pyroclast$expects(VertexPlan.POSITION)) return BufferVertexConsumer.super.vertex(pose, x, y, z);
+		return pyroclast$position(Math.fma(pose.m00(), x, Math.fma(pose.m10(), y, Math.fma(pose.m20(), z, pose.m30()))),
+			Math.fma(pose.m01(), x, Math.fma(pose.m11(), y, Math.fma(pose.m21(), z, pose.m31()))),
+			Math.fma(pose.m02(), x, Math.fma(pose.m12(), y, Math.fma(pose.m22(), z, pose.m32()))));
+	}
+
+	@Override
+	public VertexConsumer color(float red, float green, float blue, float alpha) {
+		if (defaultColorSet || !pyroclast$expects(VertexPlan.COLOR)) return BufferVertexConsumer.super.color(red, green, blue, alpha);
+		MemoryUtil.memPutInt(pyroclast$address(), QuadWriter.packColor(red, green, blue, alpha));
+		return pyroclast$next();
+	}
+
+	@Inject(method = "color(IIII)Lcom/mojang/blaze3d/vertex/VertexConsumer;", at = @At("HEAD"), cancellable = true)
+	private void pyroclast$color(int red, int green, int blue, int alpha, CallbackInfoReturnable<VertexConsumer> cir) {
+		if (defaultColorSet || !pyroclast$expects(VertexPlan.COLOR)) return;
+		MemoryUtil.memPutInt(pyroclast$address(), red & 0xff | (green & 0xff) << 8 | (blue & 0xff) << 16 | alpha << 24);
+		cir.setReturnValue(pyroclast$next());
+	}
+
+	@Override
+	public VertexConsumer uv(float u, float v) {
+		if (!pyroclast$expects(VertexPlan.TEXTURE)) return BufferVertexConsumer.super.uv(u, v);
+		long to = pyroclast$address();
+		MemoryUtil.memPutFloat(to, u);
+		MemoryUtil.memPutFloat(to + 4, v);
+		return pyroclast$next();
+	}
+
+	@Override
+	public VertexConsumer uvShort(short u, short v, int index) {
+		if (index != 1 && index != 2 || !pyroclast$expects(index == 1 ? VertexPlan.OVERLAY : VertexPlan.LIGHT)) return BufferVertexConsumer.super.uvShort(u, v, index);
+		MemoryUtil.memPutInt(pyroclast$address(), u & 0xffff | v << 16);
+		return pyroclast$next();
+	}
+
+	@Override
+	public VertexConsumer normal(float x, float y, float z) {
+		if (!pyroclast$expects(VertexPlan.NORMAL)) return BufferVertexConsumer.super.normal(x, y, z);
+		MemoryUtil.memPutInt(pyroclast$address(), QuadWriter.packNormal(x, y, z));
+		return pyroclast$next();
+	}
+
+	@Override
+	public VertexConsumer normal(Matrix3f pose, float x, float y, float z) {
+		return normal(Math.fma(pose.m00(), x, Math.fma(pose.m10(), y, pose.m20() * z)), Math.fma(pose.m01(), x, Math.fma(pose.m11(), y, pose.m21() * z)),
+			Math.fma(pose.m02(), x, Math.fma(pose.m12(), y, pose.m22() * z)));
+	}
+
+	/** A quad of a block or item model. */
+	@Override
+	public void putBulkData(PoseStack.Pose pose, BakedQuad quad, float[] brightness, float red, float green, float blue, int[] lights, int overlay, boolean ownColors) {
+		int[] corners = quad.getVertices();
+		long to = pyroclast$plan != null && fastFormat && corners.length == 32 ? pyroclast$reserveQuads(1, format) : 0;
+		if (to == 0) {
+			BufferVertexConsumer.super.putBulkData(pose, quad, brightness, red, green, blue, lights, overlay, ownColors);
+			return;
+		}
+		Vec3i side = quad.getDirection().getNormal();
+		QuadWriter.block(to, fullFormat, pose.pose(), pose.normal(), corners, side.getX(), side.getY(), side.getZ(), brightness, red, green, blue, lights, overlay,
+			pyroclast$lightBits, ownColors);
 	}
 
 	@Override
