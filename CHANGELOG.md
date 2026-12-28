@@ -4,6 +4,23 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.6
+
+- 1.20.1: Less processor time for everything that mods draw point by point, such as light beams,
+  screens, chains, belts and many machines. Models of blocks and items that are drawn that way
+  are faster, too. The pictures stay the same. *Fast Models* on the page *Engine* switches it off.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not. Nothing changed for 1.21.11.
+
+**Measured:** TODO
+
+**Tested:** TODO
+
+**Known limits:** See 0.6.4, 0.5.0 and 0.3.0.
+
 ## 0.6.5
 
 - 1.20.1: Fixed that *Reuse HUD* from 0.6.4 could cost frame rate instead of bringing some.

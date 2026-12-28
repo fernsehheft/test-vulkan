@@ -172,7 +172,8 @@ abstract class BufferBuilderMixin extends DefaultedVertexConsumer implements Blo
 
 	@Inject(method = "begin", at = @At("TAIL"))
 	private void pyroclast$choosePlan(VertexFormat.Mode mode, VertexFormat format, CallbackInfo ci) {
-		pyroclast$plan = Shortcut.FAST_MODELS.isEnabled() ? VertexPlan.of(format) : null;
+		// Mods have buffers of their own that do something else with the values.
+		pyroclast$plan = Shortcut.FAST_MODELS.isEnabled() && (Object) getClass() == BufferBuilder.class ? VertexPlan.of(format) : null;
 	}
 
 	/**
