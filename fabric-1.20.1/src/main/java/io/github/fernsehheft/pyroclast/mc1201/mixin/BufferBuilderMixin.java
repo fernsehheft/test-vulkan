@@ -175,10 +175,13 @@ abstract class BufferBuilderMixin extends DefaultedVertexConsumer implements Blo
 		pyroclast$plan = Shortcut.FAST_MODELS.isEnabled() ? VertexPlan.of(format) : null;
 	}
 
-	/** Whether the next value is of this kind. If not, the game's code ignores the value or complains. */
+	/**
+	 * Whether the next value is of this kind and surely fits. If not, the game's code takes it, ignores it or complains.
+	 * It is too much for the buffer if a mod writes vertices without ending them.
+	 */
 	@Unique
 	private boolean pyroclast$expects(byte kind) {
-		return pyroclast$plan != null && currentElement != null && pyroclast$plan.kinds[elementIndex] == kind;
+		return pyroclast$plan != null && currentElement != null && pyroclast$plan.kinds[elementIndex] == kind && nextElementByte <= buffer.capacity() - VertexPlan.LONGEST;
 	}
 
 	@Unique

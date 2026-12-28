@@ -25,7 +25,11 @@ public final class VertexPlan {
 	/** Three bytes, with one unused byte after them. */
 	public static final byte NORMAL = 6;
 
-	private static final Map<VertexFormat, VertexPlan> PLANS = new ConcurrentHashMap<>();
+	/** No value takes more bytes than a position. */
+	public static final int LONGEST = 12;
+
+	/** By the elements, because formats with the same elements in another order are equal for the game. */
+	private static final Map<List<VertexFormatElement>, VertexPlan> PLANS = new ConcurrentHashMap<>();
 
 	/** All arrays have one entry per element of the format. */
 	public final byte[] kinds;
@@ -35,8 +39,7 @@ public final class VertexPlan {
 	/** How many bytes further that one is. */
 	public final int[] advance;
 
-	private VertexPlan(VertexFormat format) {
-		List<VertexFormatElement> list = format.getElements();
+	private VertexPlan(List<VertexFormatElement> list) {
 		int count = list.size();
 		elements = list.toArray(VertexFormatElement[]::new);
 		kinds = new byte[count];
@@ -71,6 +74,6 @@ public final class VertexPlan {
 	}
 
 	public static VertexPlan of(VertexFormat format) {
-		return PLANS.computeIfAbsent(format, VertexPlan::new);
+		return PLANS.computeIfAbsent(format.getElements(), VertexPlan::new);
 	}
 }
