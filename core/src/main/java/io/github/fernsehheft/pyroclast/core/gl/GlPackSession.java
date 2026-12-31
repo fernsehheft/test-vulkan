@@ -149,14 +149,22 @@ public final class GlPackSession {
 		return world.renderer;
 	}
 
-	/** Starts a frame. The game's values and matrices are set in {@link #values}. */
-	public void begin(String dimension, Upscaling upscaling, double seconds, float skyAngle, float red, float green, float blue) {
+	/**
+	 * Starts a frame. The game's values and matrices are set in {@link #values}.
+	 *
+	 * @return false if this frame has to do without the pack, because the bound framebuffer has no image
+	 */
+	public boolean begin(String dimension, Upscaling upscaling, double seconds, float skyAngle, float red, float green, float blue) {
 		World next = world(dimension);
 		RenderPasses.end();
-		target = VkGl.State.framebuffer();
+		GlFramebuffer bound = VkGl.State.framebuffer();
+		// Some mods leave another framebuffer bound for a frame. What is drawn then is lost in OpenGL, too.
+		if (bound.color == null || !bound.complete()) return false;
+		target = bound;
 		next.renderer.begin(target.width(), target.height(), upscaling, seconds, skyAngle, new float[] {red, green, blue, 1});
 		world = next;
 		current = this;
+		return true;
 	}
 
 	/** Runs the last passes and puts the picture where the game expects it. */
@@ -204,6 +212,7 @@ public final class GlPackSession {
 		Key key = new Key(choice.program, program.name, layout.id, batched, world.renderer.isShadow());
 		draw = world.draws.get(key);
 		if (draw == null) world.draws.put(key, draw = create(choice.program, program, layout, names, batched));
+		if (draw.program == null) return false;
 
 		boolean bias = VkGl.State.depthBias();
 		state = new GpuProgram.State(draw.input, Pipelines.topology(mode), VkGl.State.cullMode() != VK_CULL_MODE_NONE, VkGl.State.depthTest(), VkGl.State.depthWrite(),
@@ -251,8 +260,10 @@ public final class GlPackSession {
 		for (GlslTranslator.Attribute a : program.attributes) {
 			if (!names.contains(a.name())) continue;
 			int format = layout.formats[a.location()];
+			String input = GameGlue.input(a.location(), a.name(), VertexLayout.kind(format));
+			if (input == null) continue;
 			attributes.addAll(List.of(a.location(), format, layout.offsets[a.location()]));
-			inputs.append("layout(location = ").append(a.location()).append(") in ").append(a.type()).append(" pyro_in").append(a.name()).append(";\n");
+			inputs.append(input);
 			if (a.name().equals("UV0")) texture = layout.offsets[a.location()];
 			if (a.name().equals("Position")) position = layout.offsets[a.location()];
 		}

@@ -19,6 +19,11 @@ class ShaderPackTest {
         MACROS.putAll(Map.of("MC_VERSION", "12111", "MC_GL_VERSION", "460", "MC_GLSL_VERSION", "460", "IS_IRIS", "", "MC_HAND_DEPTH", "0.125"));
     }
 
+    private static final String MATRICES = """
+            layout(@matrices@) uniform TestMatrices {
+                mat4 pyro_ModelView; mat4 pyro_Projection; mat4 pyro_TextureMatrix0; vec4 pyro_ColorModulator; vec2 pyro_ScreenSize;
+            };
+            """;
     static final Glue TERRAIN = glue(true, false, "Position", "Color", "UV0", "UV2", "Normal");
     static final Glue ENTITIES = glue(false, false, "Position", "Color", "UV0", "UV1", "UV2", "Normal");
     static final Glue LINES = glue(false, true, "Position", "Color", "Normal", "LineWidth");
@@ -37,11 +42,7 @@ class ShaderPackTest {
             inputs.append("layout(location = ").append(i).append(") in ").append(type).append(" pyro_in").append(names[i]).append(";\n");
         }
         boolean entity = List.of(names).contains("UV1");
-        return new GameGlue("test", """
-                layout(@matrices@) uniform TestMatrices {
-                    mat4 pyro_ModelView; mat4 pyro_Projection; mat4 pyro_TextureMatrix0; vec4 pyro_ColorModulator; vec2 pyro_ScreenSize;
-                };
-                """, List.of(new Glue.Buffer("matrices", Glue.BufferKind.UNIFORM)), inputs.toString(), java.util.Set.of(names), "pyro_inPosition",
+        return new GameGlue("test", MATRICES, List.of(new Glue.Buffer("matrices", Glue.BufferKind.UNIFORM)), inputs.toString(), java.util.Set.of(names), "pyro_inPosition",
                 terrain, lines, !lines, 32, 0, 16, entity).create();
     }
 
@@ -115,6 +116,29 @@ class ShaderPackTest {
     }
 
     /** Checks any other packs in a folder: -Ptestpacks=folder. */
+    /** The vertex buffer decides about the type of an attribute, whatever the game's shader declares. */
+    @Test
+    void attributesOfEveryKind() {
+        long compiler = shaderc_compiler_initialize();
+        long options = shaderc_compile_options_initialize();
+        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+        List<String> names = List.of("Position", "Color", "UV0", "UV1", "UV2", "Normal");
+        ShaderPack.Program program = DefaultPrograms.geometry("gbuffers_damagedblock");
+        for (String kind : List.of("", "i", "u")) {
+            StringBuilder inputs = new StringBuilder();
+            for (int i = 0; i < names.size(); i++) inputs.append(GameGlue.input(i, names.get(i), kind));
+            Glue glue = new GameGlue("test" + kind, MATRICES, List.of(new Glue.Buffer("matrices", Glue.BufferKind.UNIFORM)), inputs.toString(),
+                    java.util.Set.copyOf(names), "pyro_inPosition", true, false, true, 36, 0, 16, true).create();
+            String source = GlslTransformer.transform(program.stages(), glue, true).sources().get(GlslTransformer.Stage.VERTEX);
+            long result = io.github.fernsehheft.pyroclast.core.ShaderCompiler.toSpirv(compiler, source, shaderc_glsl_vertex_shader, "test" + kind, options);
+            assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(result), () -> shaderc_result_get_error_message(result) + source);
+            shaderc_result_release(result);
+        }
+        shaderc_compile_options_release(options);
+        shaderc_compiler_release(compiler);
+        assertNull(GameGlue.input(0, "Other", ""));
+    }
+
     @Test
     void otherPacksCompile() throws IOException {
         String folder = System.getProperty("pyroclast.testpacks", "");

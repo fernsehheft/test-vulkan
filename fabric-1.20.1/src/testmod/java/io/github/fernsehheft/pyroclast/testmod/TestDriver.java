@@ -70,6 +70,12 @@ public final class TestDriver {
 	/** Only builds and measures a base full of machines. */
 	private static final boolean BASE = Boolean.getBoolean("testmod.base");
 
+	/** Only tries a shader pack that is chosen in the settings already, see {@link PackScenes}. */
+	private static final boolean PACK = Boolean.getBoolean("testmod.pack");
+
+	/** For how many frames {@link PackScenes} takes the game's framebuffer away. */
+	public static int unbindFrames;
+
 	interface Step {
 		/** Called every tick until it returns true. */
 		boolean run(Minecraft mc, int ticks) throws IOException;
@@ -99,6 +105,7 @@ public final class TestDriver {
 		shot("title");
 		int rejoin = Integer.getInteger("testmod.rejoin", 0);
 		if (rejoin > 0) Rejoin.plan(WORLD, rejoin);
+		else if (PACK) PackScenes.plan();
 		else if (BASE) {
 			world();
 			MachineBase.plan(Path.of(COMMANDS));
@@ -116,6 +123,11 @@ public final class TestDriver {
 	}
 
 	private static void world() {
+		openWorld(WORLD);
+	}
+
+	/** @param name of the world to open or create, or null for a new one */
+	static void openWorld(String name) {
 		STEPS.add((mc, t) -> {
 			mc.options.cloudStatus().set(CloudStatus.OFF);
 			mc.options.graphicsMode().set(GraphicsStatus.FANCY);
@@ -124,20 +136,20 @@ public final class TestDriver {
 			rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
 			rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
 			rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, null);
-			if (WORLD != null && mc.getLevelSource().levelExists(WORLD)) {
-				mc.createWorldOpenFlows().loadLevel(mc.screen, WORLD);
+			if (name != null && mc.getLevelSource().levelExists(name)) {
+				mc.createWorldOpenFlows().loadLevel(mc.screen, name);
 				return true;
 			}
-			mc.createWorldOpenFlows().createFreshLevel(WORLD != null ? WORLD : "test-" + System.currentTimeMillis(),
+			mc.createWorldOpenFlows().createFreshLevel(name != null ? name : "test-" + System.currentTimeMillis(),
 				new LevelSettings("test", GameType.CREATIVE, false, Difficulty.EASY, true, rules,
 					new WorldDataConfiguration(DataPackConfig.DEFAULT, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS)),
-				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR && !HUD || WORLD != null && !BASE ? WorldPresets::createNormalWorldDimensions
+				new WorldOptions(20240607L, true, false), COMMANDS == null && !TOUR && !HUD && !PACK || WORLD != null && !BASE ? WorldPresets::createNormalWorldDimensions
 					: registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
 			return true;
 		});
 		STEPS.add((mc, t) -> {
 			// Some mods greet the player with a screen of their own.
-			if ((TOUR || HUD) && mc.level != null && t > 200) mc.setScreen(null);
+			if ((TOUR || HUD || PACK) && mc.level != null && t > 200) mc.setScreen(null);
 			return mc.level != null && mc.player != null && mc.screen == null;
 		});
 	}

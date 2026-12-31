@@ -78,6 +78,29 @@ public record GameGlue(String name, String common, List<Glue.Buffer> buffers, St
                 return inverse(pyro_Projection * pyro_ModelView) * from;
             }
             """;
+    /**
+     * Declares a vertex attribute such as pyro_inPosition.
+     *
+     * @param name of the attribute: Position, Color, UV0, UV1, UV2 or Normal
+     * @param kind what the vertex buffer supplies: "" for float, "i" for int or "u" for unsigned int. The declarations of the
+     *             game's shaders are no help: rendertype_crumbling declares the integers of UV2 as float and never reads them.
+     * @return null for other attributes, which packs cannot use
+     */
+    public static String input(int location, String name, String kind) {
+        String type = switch (name) {
+            case "Position", "Normal" -> "vec3";
+            case "Color" -> "vec4";
+            case "UV0" -> "vec2";
+            case "UV1", "UV2" -> "ivec2";
+            default -> null;
+        };
+        if (type == null) return null;
+        String supplied = kind + type.substring(type.indexOf("vec"));
+        String declaration = "layout(location = " + location + ") in " + supplied + " pyro_";
+        if (supplied.equals(type)) return declaration + "in" + name + ";\n";
+        return declaration + "raw" + name + ";\n#define pyro_in" + name + " " + type + "(pyro_raw" + name + ")\n";
+    }
+
     public Glue create() {
         List<Glue.Buffer> resources = new ArrayList<>(buffers);
         StringBuilder vertex = new StringBuilder(inputs);

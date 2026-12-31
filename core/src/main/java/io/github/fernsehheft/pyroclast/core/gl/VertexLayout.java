@@ -93,6 +93,17 @@ public final class VertexLayout {
 		};
 	}
 
+	/** The prefix of GLSL vectors for the values of this format: "" for float, "i" or "u". */
+	static String kind(int format) {
+		if (!isInteger(format)) return "";
+		return switch (format) {
+			case VK_FORMAT_R8_UINT, VK_FORMAT_R8G8_UINT, VK_FORMAT_R8G8B8_UINT, VK_FORMAT_R8G8B8A8_UINT,
+				VK_FORMAT_R16_UINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16B16_UINT, VK_FORMAT_R16G16B16A16_UINT,
+				VK_FORMAT_R32_UINT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32B32_UINT, VK_FORMAT_R32G32B32A32_UINT -> "u";
+			default -> "i";
+		};
+	}
+
 	private static int pick(int components, int... formats) {
 		return formats[components - 1];
 	}

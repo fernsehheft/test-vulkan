@@ -4,6 +4,29 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.7
+
+- 1.20.1: Fixed a crash with every shader pack as soon as a block was being broken nearby.
+- 1.20.1: Fixed that a chosen shader pack could turn itself off when entering a world or joining a
+  server, with a message about `vmaCreateImage`, and had to be turned on again by hand.
+- Both: If neither a shader pack nor Pyroclast's own replacement can draw something, it stays
+  invisible and the reason is in the log. The game no longer ends because of it.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not.
+
+**Tested** in the cloud: Both mods build and pass their unit tests. In 1.20.1 with Complementary
+Reimagined r5.9.3, 0.6.6 shows both faults and this version does not: cracks on stone and on a
+chest look right with and without upscaling, and the pack is active in every world, also when
+another framebuffer is bound in the first frames. This was done without other mods and with
+Create, Xaero's maps and ImmediatelyFast. All of this ran on a software driver, in
+singleplayer. 1.21.11 was not played for this version; it never had the two faults. Not
+tested: the finished files on a real graphics card.
+
+**Known limits:** See 0.6.4, 0.5.0 and 0.3.0.
+
 ## 0.6.6
 
 - 1.20.1: Less processor time for everything that mods draw point by point, such as light beams,

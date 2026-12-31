@@ -120,6 +120,8 @@ public final class PackRenderer {
     private long scopeNumber;
     private boolean handDepth;
     private final Set<GpuProgram> settled = new HashSet<>();
+    /** Geometry that no program could be compiled for. */
+    private final Set<String> unusable = new HashSet<>();
 
     /** @param game finds textures of the game by name; may return null */
     public PackRenderer(VulkanContext ctx, Commands commands, ShaderCompiler compiler, long pipelineCache, ShaderPack pack, String dimension,
@@ -201,11 +203,12 @@ public final class PackRenderer {
      * The program for a kind of geometry.
      *
      * @param name such as "gbuffers_terrain" or "shadow"
+     * @return null if not even the built-in program works with these vertices, so that they cannot be drawn
      */
     public GpuProgram geometry(String name, Glue glue) {
         String key = name + " " + glue.name();
         GpuProgram known = programs.get(key);
-        if (known != null) return known;
+        if (known != null || unusable.contains(key)) return known;
         ShaderPack.Program source = dimension.geometry(name);
         if (source == null) source = DefaultPrograms.geometry(name);
         GpuProgram program;
@@ -214,7 +217,13 @@ public final class PackRenderer {
         } catch (ShaderPackException e) {
             LOGGER.error("Shader pack {} cannot draw {} ({}), so this looks plain: {}", pack.name, name, glue.name(), e.getMessage());
             source = DefaultPrograms.geometry(name);
-            program = compile(name, source, source.stages(), glue, true);
+            try {
+                program = compile(name, source, source.stages(), glue, true);
+            } catch (ShaderPackException builtIn) {
+                LOGGER.error("Nothing can draw {} ({}), so it stays invisible: {}", name, glue.name(), builtIn.getMessage());
+                unusable.add(key);
+                return null;
+            }
         }
         program.colorFormats = name.startsWith("shadow") ? shadowFormats(source.targets()) : colorFormats(source.targets());
         program.depthFormat = DEPTH;

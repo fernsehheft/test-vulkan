@@ -274,6 +274,7 @@ public final class PackSession {
         boolean ownLines = world.renderer.dimension.exact("gbuffers_line") != null;
         PackGlue.Result glue = PackGlue.create(info, batched, !ownLines);
         GpuProgram program = world.renderer.geometry(name, glue.glue());
+        if (program == null) return null;
         BlendFunction blend = info.getBlendFunction().orElse(null);
         String cutout = info.getShaderDefines().values().get("ALPHA_CUTOUT");
         float alpha = cutout != null ? Float.parseFloat(cutout) : blend == null ? -1 : 0;
