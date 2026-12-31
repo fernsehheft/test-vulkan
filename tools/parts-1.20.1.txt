@@ -1,0 +1,42 @@
+time set 6000
+gamemode creative @s
+kill @e[type=!player]
+fill -10 150 -8 10 150 16 minecraft:smooth_stone
+setblock -8 151 2 create:belt[facing=south,part=start,slope=horizontal]
+setblock -8 151 3 create:belt[facing=south,part=middle,slope=horizontal]
+setblock -8 151 4 create:belt[facing=south,part=middle,slope=horizontal]
+setblock -8 151 5 create:belt[facing=south,part=end,slope=horizontal]
+data merge block -8 151 2 {Length:4,Index:0,IsController:1b,Controller:{X:-8,Y:151,Z:2},Inventory:{Items:[{Item:{id:"minecraft:bread",Count:16b},Pos:1.5f,PrevPos:1.5f,Offset:0f,PrevOffset:0f,InSegment:1,Angle:0,InDirection:0}]}}
+setblock -6 151 5 create:creative_motor[facing=north]
+setblock -6 151 4 create:shaft[axis=z]
+setblock -6 151 3 create:cogwheel[axis=z]
+setblock -5 152 3 create:large_cogwheel[axis=z]
+setblock -3 151 5 create:creative_motor[facing=north]
+setblock -3 151 4 create:gearbox[axis=y]
+setblock -3 151 3 create:flywheel[axis=z]
+setblock -1 151 6 create:creative_motor[facing=north]
+setblock -1 153 5 create:mechanical_press[facing=north]
+setblock -1 151 5 create:depot
+setblock 1 153 6 create:creative_motor[facing=north]
+setblock 1 153 5 create:mechanical_mixer
+setblock 1 151 5 create:basin
+setblock 3 151 5 create:creative_motor[facing=north]
+setblock 3 151 4 create:encased_fan[facing=north]
+setblock 5 151 5 create:creative_motor[facing=north]
+setblock 5 151 4 create:mechanical_saw[facing=north]
+setblock 7 151 5 create:creative_motor[facing=up]
+setblock 7 152 5 create:mechanical_bearing[facing=up]
+setblock 7 153 5 minecraft:oak_planks
+setblock 9 151 5 create:creative_motor[facing=north]
+setblock 9 151 4 create:mechanical_drill[facing=north]
+setblock -9 151 9 create:creative_motor[facing=south]
+setblock -9 151 10 create:water_wheel[facing=south]
+setblock -5 151 9 create:deployer[facing=north]
+setblock -3 151 9 create:mechanical_arm
+setblock -1 151 9 create:hand_crank[facing=up]
+setblock 1 151 9 create:cuckoo_clock[facing=north]
+setblock 3 151 9 create:encased_chain_drive[axis=x]
+setblock 5 151 9 minecraft:chest
+setblock 6 151 9 minecraft:bell
+setblock 7 151 9 create:item_vault
+setblock 9 151 9 create:nixie_tube

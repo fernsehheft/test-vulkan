@@ -13,6 +13,7 @@
     "ChatComponentMixin",
     "ChunkRenderDispatcherMixin",
     "EntityRenderDispatcherMixin",
+    "FlywheelShadersMixin",
     "GameRendererAccessor",
     "GameRendererHudMixin",
     "GameRendererMixin",

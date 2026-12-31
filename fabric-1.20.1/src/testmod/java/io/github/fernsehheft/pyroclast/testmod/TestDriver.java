@@ -7,6 +7,7 @@ import com.sun.jna.platform.win32.WinDef;
 import com.sun.jna.platform.win32.WinUser;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -73,6 +74,9 @@ public final class TestDriver {
 	/** Only tries a shader pack that is chosen in the settings already, see {@link PackScenes}. */
 	private static final boolean PACK = Boolean.getBoolean("testmod.pack");
 
+	/** Only looks at moving parts of machines with these shader packs, see {@link PartScenes}. */
+	private static final String PARTS = System.getProperty("testmod.packs");
+
 	/** For how many frames {@link PackScenes} takes the game's framebuffer away. */
 	public static int unbindFrames;
 
@@ -106,6 +110,10 @@ public final class TestDriver {
 		int rejoin = Integer.getInteger("testmod.rejoin", 0);
 		if (rejoin > 0) Rejoin.plan(WORLD, rejoin);
 		else if (PACK) PackScenes.plan();
+		else if (PARTS != null) {
+			world();
+			PartScenes.plan(Path.of(COMMANDS), PARTS);
+		}
 		else if (BASE) {
 			world();
 			MachineBase.plan(Path.of(COMMANDS));
@@ -546,6 +554,8 @@ public final class TestDriver {
 
 	private static final long[] blockTicks = new long[4096];
 	private static int blockTickCount;
+	/** Processor time of the main thread, which waiting for the graphics card does not add to. */
+	private static long processorStart;
 
 	/** How long all blocks that work took in one tick of the client. */
 	public static void blocksTicked(long nanos) {
@@ -559,18 +569,20 @@ public final class TestDriver {
 				frameCount = 0;
 				blockTickCount = 0;
 				lastFrame = 0;
+				processorStart = ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
 				measuring = true;
 			}
 			if (t < SECONDS * 20) return false;
 			measuring = false;
+			double processor = (ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - processorStart) / 1e6 / Math.max(1, frameCount);
 			long[] sorted = Arrays.copyOf(frames, frameCount);
 			Arrays.sort(sorted);
 			double total = Arrays.stream(sorted).sum() / 1e9;
 			long[] ticks = Arrays.copyOf(blockTicks, blockTickCount);
 			Arrays.sort(ticks);
-			String line = String.format(Locale.ROOT, "%s: %.1f fps average, %.2f ms median, %.2f ms 99th percentile, %d frames, blocks tick %.2f ms median, sections %s",
+			String line = String.format(Locale.ROOT, "%s: %.1f fps average, %.2f ms median, %.2f ms 99th percentile, %d frames, blocks tick %.2f ms median, %.2f ms processor per frame, sections %s",
 				name, frameCount / total, sorted[frameCount / 2] / 1e6, sorted[(int) (frameCount * 0.99)] / 1e6, frameCount,
-				ticks.length == 0 ? 0 : ticks[ticks.length / 2] / 1e6,
+				ticks.length == 0 ? 0 : ticks[ticks.length / 2] / 1e6, processor,
 				mc.levelRenderer.getChunkStatistics());
 			results.append(line).append('\n');
 			LOGGER.info("[testmod] {}", line);

@@ -4,6 +4,32 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## 0.6.8
+
+- 1.20.1: Fixed that conveyor belts, shafts, cogwheels and other moving parts of Create were
+  invisible with a shader pack. They now throw shadows, too.
+
+**Which file?** `pyroclast-mc1.21.11-…jar` for Minecraft 1.21.11 (Java 21),
+`pyroclast-mc1.20.1-…jar` for Minecraft 1.20.1 (Java 17). Put it into the
+`mods` folder and remove the older version. Fabric Loader 0.16 or newer and a
+graphics card with Vulkan 1.3 are required, Fabric API is not. Nothing changed for 1.21.11.
+
+**Good to know:** With a shader pack, Create now draws its moving parts with the normal renderers
+of the game, as it does with Iris. That takes more processor time than its own fast way, which
+stays in use without a shader pack. In a scene with rows of belts, the processor time per frame
+rose from about 38 to 42 ms in the cloud, in one short run each. Frame rates on a real graphics
+card were not measured.
+
+**Tested** in the cloud: Both mods build and pass their unit tests. In 1.20.1, belts,
+shafts, cogwheels, flywheels, fans, saws, drills, deployers, water wheels and bearings of Create
+6.0.8.1 look right with BSL 10.1.10, most of them were also checked with Complementary Reimagined
+r5.9.3, and some of Create 0.5.1-j with BSL. Turning the pack on and off works, and so does the game without Create.
+All of this ran on a software driver, in singleplayer. Solas 3.10 showed only fog in the test
+scene, and did so in 0.6.7 as well. Not tested: moving contraptions such as trains, and the
+finished files on a real graphics card.
+
+**Known limits:** See 0.6.4, 0.5.0 and 0.3.0.
+
 ## 0.6.7
 
 - 1.20.1: Fixed a crash with every shader pack as soon as a block was being broken nearby.
