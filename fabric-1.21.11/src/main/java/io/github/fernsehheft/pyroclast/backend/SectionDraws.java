@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.fernsehheft.pyroclast.core.BlockSides;
+import io.github.fernsehheft.pyroclast.core.PackedVertices;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionBuffers;
@@ -26,6 +27,8 @@ public final class SectionDraws {
 
         /** See {@link Sided}. */
         int @Nullable [] pyroclast$sides(ChunkSectionLayer layer);
+
+        boolean pyroclast$isPacked(ChunkSectionLayer layer);
     }
 
     /** New vertices whose quads may be grouped by {@link BlockSides}. */
@@ -34,6 +37,11 @@ public final class SectionDraws {
         int @Nullable [] pyroclast$sides();
 
         void pyroclast$setSides(int[] sides);
+
+        /** Whether these are {@link PackedVertices}. */
+        boolean pyroclast$isPacked();
+
+        void pyroclast$setPacked();
     }
 
     /** Groups the quads of a new mesh. Runs on the thread that builds it. */
@@ -44,9 +52,16 @@ public final class SectionDraws {
         ((Sided) mesh).pyroclast$setSides(BlockSides.sort(MemoryUtil.memAddress(mesh.vertexBuffer()), state.vertexCount() / 4, state.format().getVertexSize()));
     }
 
+    /** Stores the vertices of a new mesh in less memory, if possible. Comes after everything else that reads them. */
+    public static void pack(MeshData mesh) {
+        MeshData.DrawState state = mesh.drawState();
+        if (!VulkanDevice.packsTerrain() || state.mode() != VertexFormat.Mode.QUADS || state.format() != DefaultVertexFormat.BLOCK) return;
+        if (PackedVertices.pack(MemoryUtil.memAddress(mesh.vertexBuffer()), state.vertexCount())) ((Sided) mesh).pyroclast$setPacked();
+    }
+
     /** The part of the mesh in one layer. Without an index buffer it uses the shared quad indices. */
     record Part(int layer, VulkanBuffer vertices, int firstVertex, @Nullable VulkanBuffer indices, int firstIndex, int indexType, int indexCount,
-            int @Nullable [] sides, @Nullable Part next) {}
+            int @Nullable [] sides, boolean packed, @Nullable Part next) {}
 
     /** The last submission that draws a whole set of meshes. */
     static final class Use {
@@ -68,9 +83,10 @@ public final class SectionDraws {
             VulkanGpuBuffer vertex = (VulkanGpuBuffer) buffers.getVertexBuffer();
             VulkanGpuBuffer index = (VulkanGpuBuffer) buffers.getIndexBuffer();
             int type = index == null ? 0 : VulkanConst.indexType(buffers.getIndexType());
-            part = new Part(l, vertex.memory, (int) (vertex.base / VulkanDevice.ARENA_ALIGNMENT), index == null ? null : index.memory,
+            boolean packed = mesh instanceof Holder holder && holder.pyroclast$isPacked(LAYERS[l]);
+            part = new Part(l, vertex.memory, (int) (vertex.base / (packed ? PackedVertices.SIZE : VulkanDevice.ARENA_ALIGNMENT)), index == null ? null : index.memory,
                     index == null ? 0 : (int) (index.base / (type == VK_INDEX_TYPE_UINT16 ? 2 : 4)), type, buffers.getIndexCount(),
-                    index == null && mesh instanceof Holder holder ? holder.pyroclast$sides(LAYERS[l]) : null, part);
+                    index == null && mesh instanceof Holder holder ? holder.pyroclast$sides(LAYERS[l]) : null, packed, part);
             keep(vertex);
             if (index != null) keep(index);
         }

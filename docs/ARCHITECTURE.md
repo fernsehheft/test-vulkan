@@ -70,6 +70,12 @@ such as those of other mods, are drawn the game's way. 1.21.11 groups by itself.
 Shader packs get no id per entity yet (`entityId` is always -1). Whoever adds it has
 to pass it per vertex, or switch the grouping off for packs that read it.
 
+In 1.21.11 ordinary particles go further. `ParticleBatch` writes each of them once per
+tick, with its state before and after the tick, and the vertex shader computes the corners
+in between (`ShaderTranslator.translateParticles`). Particles with drawing code of their own
+(`PlainParticles`) and shader packs use the game's way. `ParticleCollisions` skips the search
+for collisions if there is only air around a particle.
+
 Each part is a `Shortcut` that can be switched off in the settings (page Engine)
 or with `-Dpyroclast.fastModels=false`, `groupEntities` and `fastParticles`.
 
@@ -116,6 +122,10 @@ it in `backend/` and creates the window without an OpenGL context.
 - `BlockSides` (core) groups the quads of opaque section meshes by the direction
   they face, on the thread that builds the mesh. Groups that point away from the
   camera are not drawn. `EngineOptions.skipHiddenSides` switches this off.
+- `PackedVertices` (core) stores terrain vertices in 16 instead of 32 bytes, on the same
+  thread. A mesh keeps the usual format if a value does not fit, if a shader pack is in use,
+  or if a resource pack's terrain shader reads something that is left out.
+  `-Dpyroclast.packTerrain=false` switches this off.
 - `GpuTimes` (core) logs how long the GPU works on each part of a frame, with
   `-Dpyroclast.gpuTimes=true`.
 - `OpenGlBridge` lets OpenGL calls of other mods record into the same command

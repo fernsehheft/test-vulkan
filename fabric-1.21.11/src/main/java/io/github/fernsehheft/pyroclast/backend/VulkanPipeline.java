@@ -13,6 +13,7 @@ import com.mojang.blaze3d.platform.PolygonMode;
 import com.mojang.blaze3d.textures.TextureFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
+import io.github.fernsehheft.pyroclast.core.PackedVertices;
 import io.github.fernsehheft.pyroclast.core.VulkanException;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
@@ -24,6 +25,16 @@ import org.lwjgl.vulkan.*;
 
 /** A game pipeline: shaders, resource layout, and one VkPipeline per attachment format combination. */
 final class VulkanPipeline implements CompiledRenderPipeline {
+    /** Where the vertices come from. */
+    enum Input {
+        /** As the game describes them. */
+        GAME,
+        /** See {@link PackedVertices}. */
+        PACKED,
+        /** The vertex shader fetches everything itself, so no vertex buffer is needed. */
+        NONE
+    }
+
     final RenderPipeline info;
     final ShaderTranslator.Resource[] resources;
     final TextureFormat[] texelFormats;
@@ -32,7 +43,7 @@ final class VulkanPipeline implements CompiledRenderPipeline {
     private final long vertexModule;
     private final long fragmentModule;
     private final long setLayout;
-    private final boolean pulled;
+    private final Input input;
     private final Map<Integer, Long> variants = new HashMap<>();
 
     /** An invalid pipeline; drawing with it does nothing. */
@@ -41,15 +52,14 @@ final class VulkanPipeline implements CompiledRenderPipeline {
         this.info = info;
         this.resources = new ShaderTranslator.Resource[0];
         this.texelFormats = new TextureFormat[0];
-        this.pulled = false;
+        this.input = Input.GAME;
         this.layout = this.vertexModule = this.fragmentModule = this.setLayout = NULL;
     }
 
-    /** @param pulled whether the vertex shader fetches everything itself, so that no vertex buffer is needed */
     VulkanPipeline(VulkanDevice device, RenderPipeline info, long vertexModule, long fragmentModule, List<ShaderTranslator.Resource> resourceList,
-            boolean pulled) {
+            Input input) {
         this.device = device;
-        this.pulled = pulled;
+        this.input = input;
         this.info = info;
         this.vertexModule = vertexModule;
         this.fragmentModule = fragmentModule;
@@ -174,10 +184,18 @@ final class VulkanPipeline implements CompiledRenderPipeline {
     }
 
     private VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack) {
-        VkPipelineVertexInputStateCreateInfo input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
+        VkPipelineVertexInputStateCreateInfo state = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
         VertexFormat format = info.getVertexFormat();
         List<VertexFormatElement> elements = format.getElements();
-        if (pulled || elements.isEmpty()) return input;
+        if (input == Input.NONE || elements.isEmpty()) return state;
+        if (input == Input.PACKED) {
+            VkVertexInputAttributeDescription.Buffer packed = VkVertexInputAttributeDescription.calloc(3, stack);
+            packed.get(0).location(0).offset(0).format(VK_FORMAT_R16G16B16A16_UINT);
+            packed.get(1).location(1).offset(8).format(VK_FORMAT_R8G8B8A8_UNORM);
+            packed.get(2).location(2).offset(12).format(VK_FORMAT_R16G16_UINT);
+            return state.pVertexAttributeDescriptions(packed).pVertexBindingDescriptions(VkVertexInputBindingDescription.calloc(1, stack)
+                    .binding(0).stride(PackedVertices.SIZE).inputRate(VK_VERTEX_INPUT_RATE_VERTEX));
+        }
         VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(elements.stream().mapToInt(VertexFormatElement::count).sum(), stack);
         for (int i = 0; i < elements.size(); i++) {
             VertexFormatElement element = elements.get(i);
@@ -192,7 +210,7 @@ final class VulkanPipeline implements CompiledRenderPipeline {
             boolean roomForFour = offset + 4 * element.type().size() <= format.getVertexSize();
             attributes.get().location(i).binding(0).offset(offset).format(VulkanConst.vertexFormat(element, roomForFour));
         }
-        return input.pVertexAttributeDescriptions(attributes.flip())
+        return state.pVertexAttributeDescriptions(attributes.flip())
                 .pVertexBindingDescriptions(VkVertexInputBindingDescription.calloc(1, stack)
                         .binding(0).stride(format.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX));
     }

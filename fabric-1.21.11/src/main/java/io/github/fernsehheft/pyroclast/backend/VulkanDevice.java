@@ -18,7 +18,10 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import io.github.fernsehheft.pyroclast.core.*;
+import io.github.fernsehheft.pyroclast.core.PackedVertices;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.core.shaderpack.ShaderPack;
 import io.github.fernsehheft.pyroclast.core.shaderpack.ShaderPackException;
 import io.github.fernsehheft.pyroclast.core.shaderpack.UniformValues;
@@ -32,6 +35,7 @@ import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.ShaderDefines;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -69,6 +73,9 @@ public final class VulkanDevice extends GlDevice {
     private final ShaderSource shaderSource;
     private final Map<RenderPipeline, VulkanPipeline> pipelines = new IdentityHashMap<>();
     private final Map<RenderPipeline, VulkanPipeline> batchedPipelines = new IdentityHashMap<>();
+    private final Map<RenderPipeline, VulkanPipeline> packedPipelines = new IdentityHashMap<>();
+    /** Read by the threads that build meshes. */
+    private static volatile boolean packsTerrain;
     private final Map<RenderPipeline, VulkanPipeline> particlePipelines = new IdentityHashMap<>();
     private final BufferArena vertexArena;
     private final BufferArena indexArena;
@@ -141,6 +148,7 @@ public final class VulkanDevice extends GlDevice {
         device.encoder.endRendering();
         PackSession old = device.packs;
         device.packs = null;
+        device.choosePacking();
         if (old != null) old.close();
         if (pack == null) return;
         PackSession session = new PackSession(device, pack);
@@ -152,6 +160,7 @@ public final class VulkanDevice extends GlDevice {
             throw e;
         }
         device.packs = session;
+        device.choosePacking();
     }
 
     public static VulkanContext context() {
@@ -300,6 +309,9 @@ public final class VulkanDevice extends GlDevice {
             if (TerrainRenderer.handles(pipeline)) {
                 VulkanPipeline batched = compileBatched(pipeline, source == null ? shaderSource : source);
                 if (batched.isValid()) batched.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT);
+                VulkanPipeline packed = compilePacked(pipeline, source == null ? shaderSource : source);
+                if (packed.isValid()) packed.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT);
+                choosePacking();
             }
             // The usual attachments; other combinations are created when first used.
             compiled.variant(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT);
@@ -344,6 +356,42 @@ public final class VulkanDevice extends GlDevice {
         return result;
     }
 
+    /** The same for {@link PackedVertices}. */
+    VulkanPipeline packedPipeline(RenderPipeline pipeline) {
+        VulkanPipeline compiled = packedPipelines.get(pipeline);
+        return compiled != null ? compiled : compilePacked(pipeline, shaderSource);
+    }
+
+    private VulkanPipeline compilePacked(RenderPipeline pipeline, ShaderSource source) {
+        VulkanPipeline result = null;
+        try {
+            ShaderTranslator.Result translated = pipeline.getVertexFormat() != DefaultVertexFormat.BLOCK ? null
+                    : ShaderTranslator.translatePacked(source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, source),
+                            source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, source), pipeline.getVertexFormat());
+            if (translated != null) result = link(pipeline, translated, VulkanPipeline.Input.PACKED);
+        } catch (VulkanException e) {
+            LOGGER.warn("Not packing the vertices of {}: {}", pipeline.getLocation(), e.getMessage());
+        }
+        if (result == null) result = new VulkanPipeline(this, pipeline);
+        packedPipelines.put(pipeline, result);
+        return result;
+    }
+
+    /** Whether new terrain should use {@link PackedVertices}. */
+    static boolean packsTerrain() {
+        return packsTerrain && EngineOptions.packTerrain;
+    }
+
+    /** Shader packs and the game itself can only draw the usual vertices. */
+    private void choosePacking() {
+        boolean possible = packs == null;
+        for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+            VulkanPipeline batched = batchedPipelines.get(layer.pipeline()), packed = packedPipelines.get(layer.pipeline());
+            possible &= batched != null && batched.isValid() && packed != null && packed.isValid();
+        }
+        packsTerrain = possible;
+    }
+
     /** A version of a particle pipeline that computes the corners itself, or an invalid one if that is not possible. */
     VulkanPipeline particlePipeline(RenderPipeline pipeline) {
         VulkanPipeline compiled = particlePipelines.get(pipeline);
@@ -352,7 +400,7 @@ public final class VulkanDevice extends GlDevice {
         try {
             ShaderTranslator.Result translated = ShaderTranslator.translateParticles(source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, shaderSource),
                     source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, shaderSource), pipeline.getVertexFormat());
-            if (translated != null) result = link(pipeline, translated, true);
+            if (translated != null) result = link(pipeline, translated, VulkanPipeline.Input.NONE);
         } catch (VulkanException e) {
             LOGGER.warn("Computing {} on the processor: {}", pipeline.getLocation(), e.getMessage());
         }
@@ -362,13 +410,13 @@ public final class VulkanDevice extends GlDevice {
     }
 
     private VulkanPipeline link(RenderPipeline pipeline, ShaderTranslator.Result translated) {
-        return link(pipeline, translated, false);
+        return link(pipeline, translated, VulkanPipeline.Input.GAME);
     }
 
-    private VulkanPipeline link(RenderPipeline pipeline, ShaderTranslator.Result translated, boolean pulled) {
+    private VulkanPipeline link(RenderPipeline pipeline, ShaderTranslator.Result translated, VulkanPipeline.Input input) {
         long vs = shaders.compile(translated.vertex(), ShaderCompiler.Stage.VERTEX, pipeline.getVertexShader().toString());
         long fs = shaders.compile(translated.fragment(), ShaderCompiler.Stage.FRAGMENT, pipeline.getFragmentShader().toString());
-        return new VulkanPipeline(this, pipeline, vs, fs, translated.resources(), pulled);
+        return new VulkanPipeline(this, pipeline, vs, fs, translated.resources(), input);
     }
 
     private String source(RenderPipeline pipeline, Identifier id, ShaderType type, ShaderSource source) {
@@ -388,6 +436,9 @@ public final class VulkanDevice extends GlDevice {
         List<VulkanPipeline> old = new ArrayList<>(pipelines.values());
         old.addAll(batchedPipelines.values());
         batchedPipelines.clear();
+        old.addAll(packedPipelines.values());
+        packedPipelines.clear();
+        packsTerrain = false;
         old.addAll(particlePipelines.values());
         particlePipelines.clear();
         pipelines.clear();

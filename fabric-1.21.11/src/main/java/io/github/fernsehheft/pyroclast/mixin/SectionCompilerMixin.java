@@ -26,6 +26,7 @@ abstract class SectionCompilerMixin {
     @Inject(method = "compile", at = @At("RETURN"))
     private void pyroclast$groupSides(CallbackInfoReturnable<SectionCompiler.Results> cir) {
         if (EngineOptions.skipHiddenSides) cir.getReturnValue().renderedLayers.forEach(SectionDraws::groupSides);
+        cir.getReturnValue().renderedLayers.values().forEach(SectionDraws::pack);
     }
 
     @WrapOperation(method = "compile", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderLiquid(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V"))

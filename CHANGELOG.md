@@ -4,6 +4,16 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
+## Next version
+
+- 1.21.11: Particles take much less processor time. Their corners are computed on the graphics card, and
+  particles in the air no longer look for blocks to collide with.
+- 1.21.11: Terrain takes half the graphics memory, so the graphics card has to read less for each frame.
+  `packTerrain=false` in `config/pyroclast.properties` switches this off.
+
+**Good to know:** A mod that changes how particles collide through `Entity.collideBoundingBox` is not asked for
+particles that have only air around them. *Fast Particles* in the settings switches that off.
+
 ## 0.6.8
 
 - 1.20.1: Fixed that conveyor belts, shafts, cogwheels and other moving parts of Create were

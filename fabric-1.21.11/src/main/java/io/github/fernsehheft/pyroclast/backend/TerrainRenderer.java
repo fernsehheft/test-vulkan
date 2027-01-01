@@ -1,6 +1,7 @@
 package io.github.fernsehheft.pyroclast.backend;
 
 import static org.lwjgl.system.MemoryUtil.memIntBuffer;
+import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
@@ -11,11 +12,11 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.fernsehheft.pyroclast.core.BlockSides;
 import io.github.fernsehheft.pyroclast.core.Commands;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -34,6 +35,7 @@ import net.minecraft.util.Util;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkDrawIndexedIndirectCommand;
 
 /**
@@ -45,18 +47,21 @@ public final class TerrainRenderer {
     private static final int SECTION_SIZE = 16;
     private static final int COMMAND_SIZE = VkDrawIndexedIndirectCommand.SIZEOF;
 
+    /** What fits into 16-bit indices, which are faster to fetch than the larger ones that the game switches to. */
+    private static final int MOST_QUADS = 65536 / 4;
+
     /** Draws that share their buffers. Without an index buffer they use the shared quad indices. */
-    private record Batch(VulkanBuffer vertices, @Nullable VulkanBuffer indices, int indexType, int start, int count) {}
+    private record Batch(VulkanBuffer vertices, @Nullable VulkanBuffer indices, int indexType, boolean packed, int start, int count) {}
 
     /** The visible meshes of one layer. */
     private static final class Layer {
+        static final int PACKED = 1 << 31;
         VulkanBuffer[] vertices = new VulkanBuffer[1024];
         /** An entry is null if the mesh uses the shared quad indices. */
         @Nullable VulkanBuffer[] indices = new VulkanBuffer[1024];
-        /** Five numbers per mesh: index count, first index, first vertex, section, index type. */
+        /** Five numbers per mesh: index count, first index, first vertex, section, and the index type with {@link #PACKED}. */
         int[] data = new int[5 * 1024];
         int count;
-        int maxSharedIndices;
         /** One indirect command per mesh, in drawing order. */
         int[] commands = new int[COMMAND_SIZE / 4 * 1024];
         int written;
@@ -83,6 +88,11 @@ public final class TerrainRenderer {
         }
 
         private void add(SectionDraws.Part part, int section, int skippedVertices, int indexCount) {
+            while (part.indices() == null && indexCount > MOST_QUADS * 6) {
+                add(part, section, skippedVertices, MOST_QUADS * 6);
+                skippedVertices += MOST_QUADS * 4;
+                indexCount -= MOST_QUADS * 6;
+            }
             if (count == vertices.length) {
                 vertices = Arrays.copyOf(vertices, count * 2);
                 indices = Arrays.copyOf(indices, count * 2);
@@ -96,15 +106,13 @@ public final class TerrainRenderer {
             data[at + 1] = part.firstIndex();
             data[at + 2] = part.firstVertex() + skippedVertices;
             data[at + 3] = section;
-            data[at + 4] = part.indexType();
-            if (part.indices() == null) maxSharedIndices = Math.max(maxSharedIndices, indexCount);
+            data[at + 4] = part.packed() ? part.indexType() | PACKED : part.indexType();
         }
 
         void clear() {
             batches.clear();
             count = 0;
             written = 0;
-            maxSharedIndices = 0;
         }
 
         void write(int i) {
@@ -118,7 +126,10 @@ public final class TerrainRenderer {
         }
 
         void endBatch(int first, int start) {
-            if (written > start) batches.add(new Batch(vertices[first], indices[first], data[first * 5 + 4], start, written - start));
+            if (written > start) {
+                int type = data[first * 5 + 4];
+                batches.add(new Batch(vertices[first], indices[first], type & ~PACKED, (type & PACKED) != 0, start, written - start));
+            }
         }
 
         boolean sameBuffers(int a, int b) {
@@ -141,23 +152,24 @@ public final class TerrainRenderer {
         }
 
         /** Opaque meshes are grouped by buffer and stay ordered from near to far within a group. */
-        void orderByBuffer(VulkanBuffer[] seen) {
+        void orderByBuffer(VulkanBuffer[] seen, int[] types) {
             int buffers = 0;
             for (int i = 0; i < count; i++) {
                 int b = 0;
-                while (b < buffers && seen[b] != vertices[i]) b++;
+                while (b < buffers && (seen[b] != vertices[i] || types[b] != data[i * 5 + 4])) b++;
                 if (b < buffers && indices[i] == null) continue;
                 if (buffers == seen.length || indices[i] != null) {
                     orderFarToNear();
                     return;
                 }
+                types[buffers] = data[i * 5 + 4];
                 seen[buffers++] = vertices[i];
             }
             for (int b = 0; b < buffers; b++) {
                 int start = written;
                 int first = -1;
                 for (int i = 0; i < count; i++) {
-                    if (vertices[i] != seen[b]) continue;
+                    if (vertices[i] != seen[b] || types[b] != data[i * 5 + 4]) continue;
                     if (first < 0) first = i;
                     write(i);
                 }
@@ -171,6 +183,7 @@ public final class TerrainRenderer {
     private final VisibleSections.Tracker tracker;
     private final Layer[] layers = new Layer[LAYERS.length];
     private final VulkanBuffer[] seenBuffers = new VulkanBuffer[32];
+    private final int[] seenTypes = new int[32];
     /** Four numbers per section: its position, and how far it has faded in. */
     private int[] sections = new int[4 * 4096];
     private int sectionCount;
@@ -183,6 +196,7 @@ public final class TerrainRenderer {
     private @Nullable GpuBufferSlice sharedSection;
     private @Nullable ChunkSectionsToRender current;
     private @Nullable VulkanGpuBuffer sectionBuffer;
+    private @Nullable VulkanGpuBuffer quadIndices;
     private long sectionSerial;
 
     /** @param shadow whether this one draws the sections around the player that throw shadows, instead of what the camera sees */
@@ -259,7 +273,7 @@ public final class TerrainRenderer {
         }
         for (ChunkSectionLayer layer : LAYERS) {
             if (layer == ChunkSectionLayer.TRANSLUCENT) layers[layer.ordinal()].orderFarToNear();
-            else layers[layer.ordinal()].orderByBuffer(seenBuffers);
+            else layers[layer.ordinal()].orderByBuffer(seenBuffers, seenTypes);
         }
         Arrays.fill(seenBuffers, null);
     }
@@ -283,16 +297,10 @@ public final class TerrainRenderer {
     /** Draws a group of layers if {@code terrain} came from {@link #prepare}. */
     public boolean draw(ChunkSectionsToRender terrain, ChunkSectionLayerGroup group, GpuSampler sampler) {
         if (terrain != current) return false;
-        int shared = 0;
         int draws = 0;
-        for (ChunkSectionLayer layer : group.layers()) {
-            shared = Math.max(shared, layers[layer.ordinal()].maxSharedIndices);
-            draws += layers[layer.ordinal()].count;
-        }
+        for (ChunkSectionLayer layer : group.layers()) draws += layers[layer.ordinal()].count;
         if (draws == 0) return true;
-        RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
-        VulkanGpuBuffer quadIndices = shared == 0 ? null : (VulkanGpuBuffer) quads.getBuffer(shared);
-        int quadType = shared == 0 ? 0 : VulkanConst.indexType(quads.type());
+        if (quadIndices == null) quadIndices = createQuadIndices();
 
         RenderTarget target = group.outputTarget();
         try (VulkanRenderPass pass = (VulkanRenderPass) device.encoder.createRenderPass(() -> "Terrain " + group.label(), target.getColorTextureView(),
@@ -304,22 +312,39 @@ public final class TerrainRenderer {
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.setUniform("ChunkSection", sharedSection);
             pass.setUniform(ShaderTranslator.SECTIONS, sectionBuffer);
-            if (quadIndices != null) quadIndices.usedSerial = sectionSerial;
+            quadIndices.usedSerial = sectionSerial;
             for (ChunkSectionLayer layer : group.layers()) {
                 Layer meshes = layers[layer.ordinal()];
                 if (meshes.count == 0) continue;
-                VulkanPipeline pipeline = device.batchedPipeline(layer.pipeline());
+                VulkanPipeline usual = device.batchedPipeline(layer.pipeline());
+                VulkanPipeline packed = device.packedPipeline(layer.pipeline());
                 Commands.Transient memory = device.commands.allocate((long) meshes.written * COMMAND_SIZE, 4);
                 memIntBuffer(memory.address(), meshes.written * (COMMAND_SIZE / 4)).put(meshes.commands, 0, meshes.written * (COMMAND_SIZE / 4));
                 for (Batch batch : meshes.batches) {
+                    VulkanPipeline pipeline = batch.packed ? packed : usual;
+                    // Meshes from before a shader pack was chosen are about to be replaced.
+                    if (batch.packed && (!packed.isValid() || VulkanDevice.packs() != null)) continue;
                     long offset = (long) batch.start * COMMAND_SIZE;
                     boolean own = batch.indices != null;
                     pass.drawIndirect(pipeline, batch.vertices.handle, own ? batch.indices.handle : quadIndices.memory.handle, own ? 0 : quadIndices.base,
-                            own ? batch.indexType : quadType, memory.buffer(), memory.offset() + offset, memory.address() + offset, batch.count);
+                            own ? batch.indexType : VK_INDEX_TYPE_UINT16, memory.buffer(), memory.offset() + offset, memory.address() + offset, batch.count);
                 }
             }
         }
         return true;
+    }
+
+    private VulkanGpuBuffer createQuadIndices() {
+        ByteBuffer data = MemoryUtil.memAlloc(MOST_QUADS * 6 * 2);
+        try {
+            for (int v = 0; v < MOST_QUADS * 4; v += 4) {
+                data.putShort((short) v).putShort((short) (v + 1)).putShort((short) (v + 2));
+                data.putShort((short) (v + 2)).putShort((short) (v + 3)).putShort((short) v);
+            }
+            return (VulkanGpuBuffer) device.createBuffer(() -> "Terrain quad indices", GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST, data.flip());
+        } finally {
+            MemoryUtil.memFree(data);
+        }
     }
 
     /** The array lives in memory of the current submission, so it is written again if the game submitted in between. */

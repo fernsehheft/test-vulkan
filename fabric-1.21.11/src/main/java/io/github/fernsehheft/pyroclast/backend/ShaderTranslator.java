@@ -2,6 +2,7 @@ package io.github.fernsehheft.pyroclast.backend;
 
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
+import io.github.fernsehheft.pyroclast.core.PackedVertices;
 import io.github.fernsehheft.pyroclast.core.VulkanException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -59,6 +60,27 @@ final class ShaderTranslator {
      * sections come from an array instead of the ChunkSection block. Returns null if the shaders don't use that block.
      */
     static @Nullable Result translateBatched(String vertex, String fragment, VertexFormat attributes) {
+        return translateBatched(vertex, fragment, attributes, false);
+    }
+
+    /** The same for {@link PackedVertices}. Returns null if the shader needs something that they do not have. */
+    static @Nullable Result translatePacked(String vertex, String fragment, VertexFormat attributes) {
+        Map<String, String> inputs = new HashMap<>(Map.of("Position", "vec3", "Color", "vec4", "UV0", "vec2", "UV2", "ivec2"));
+        StringBuilder rest = new StringBuilder();
+        Matcher m = INTERFACE.matcher(vertex);
+        while (m.find()) {
+            if (!m.group(2).equals("in")) continue;
+            String name = m.group(4);
+            boolean known = m.group(3).equals(inputs.remove(name));
+            if (!known && Pattern.compile("\\b" + name + "\\b").matcher(vertex.substring(m.end())).find()) return null;
+            m.appendReplacement(rest, m.group(3) + " " + name + ";");
+        }
+        m.appendTail(rest);
+        for (Map.Entry<String, String> missing : inputs.entrySet()) rest.insert(0, missing.getValue() + " " + missing.getKey() + ";\n");
+        return translateBatched(rest.toString(), fragment, attributes, true);
+    }
+
+    private static @Nullable Result translateBatched(String vertex, String fragment, VertexFormat attributes, boolean packed) {
         Matcher vertexBlock = SECTION_BLOCK.matcher(vertex);
         if (!vertexBlock.find()) return null;
         ShaderTranslator t = new ShaderTranslator();
@@ -73,6 +95,20 @@ final class ShaderTranslator {
                     pyroclast_position = pyroclast_sections[gl_InstanceIndex].xyz;
                     pyroclast_visibility = intBitsToFloat(pyroclast_sections[gl_InstanceIndex].w);
                     pyroclast_main();""".stripIndent().indent(4).stripTrailing());
+
+        if (packed) {
+            vs = vs.replaceFirst("#version 450\n", """
+                    #version 450
+                    layout(location = 0) in uvec4 pyroclast_packedPosition;
+                    layout(location = 1) in vec4 pyroclast_packedColor;
+                    layout(location = 2) in uvec2 pyroclast_packedTexture;
+                    """).replace("    pyroclast_main();", """
+                        Position = vec3(pyroclast_packedPosition.xyz) * %s - %s;
+                        Color = pyroclast_packedColor;
+                        UV0 = vec2(pyroclast_packedTexture) * %s;
+                        UV2 = ivec2(pyroclast_packedPosition.w & 0xffu, pyroclast_packedPosition.w >> 8);
+                        pyroclast_main();""".formatted(1f / PackedVertices.STEPS, (float) PackedVertices.REACH, 1f / 65536).stripIndent().indent(4).stripTrailing());
+        }
 
         Matcher fragmentBlock = SECTION_BLOCK.matcher(fragment);
         String fs = !fragmentBlock.find() ? fragment : renameSectionValues(fragment, fragmentBlock, "pyroclast_position", "pyroclast_visibility",

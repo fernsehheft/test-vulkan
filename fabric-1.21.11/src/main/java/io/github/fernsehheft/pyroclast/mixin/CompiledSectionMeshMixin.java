@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class CompiledSectionMeshMixin implements SectionDraws.Holder {
     @Unique private @Nullable SectionDraws pyroclast$draws;
     @Unique private final int[][] pyroclast$sides = new int[ChunkSectionLayer.values().length][];
+    @Unique private final boolean[] pyroclast$packed = new boolean[ChunkSectionLayer.values().length];
 
     @Override
     public SectionDraws pyroclast$draws() {
@@ -30,9 +31,15 @@ abstract class CompiledSectionMeshMixin implements SectionDraws.Holder {
         return pyroclast$sides[layer.ordinal()];
     }
 
+    @Override
+    public boolean pyroclast$isPacked(ChunkSectionLayer layer) {
+        return pyroclast$packed[layer.ordinal()];
+    }
+
     @Inject(method = "uploadMeshLayer", at = @At("HEAD"))
     private void pyroclast$takeSides(ChunkSectionLayer layer, MeshData mesh, long node, CallbackInfo ci) {
         pyroclast$sides[layer.ordinal()] = ((SectionDraws.Sided) mesh).pyroclast$sides();
+        pyroclast$packed[layer.ordinal()] = ((SectionDraws.Sided) mesh).pyroclast$isPacked();
     }
 
     @Inject(method = {"uploadMeshLayer", "uploadLayerIndexBuffer", "close"}, at = @At("TAIL"))
