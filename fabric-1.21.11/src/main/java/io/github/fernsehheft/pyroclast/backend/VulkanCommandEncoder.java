@@ -715,7 +715,8 @@ final class VulkanCommandEncoder implements CommandEncoder {
     @Override
     public GpuFence createFence() {
         requireOutsidePass();
-        long serial = commands.currentSerial();
+        // The game asks after every frame. Waiting for the next one as well would keep the GPU from working ahead.
+        long serial = commands.recordedSerial();
         return new GpuFence() {
             @Override
             public void close() {}

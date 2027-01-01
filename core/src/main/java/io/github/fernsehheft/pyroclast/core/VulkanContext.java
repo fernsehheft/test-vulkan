@@ -31,6 +31,8 @@ public final class VulkanContext implements AutoCloseable {
     public final VkPhysicalDevice physicalDevice;
     public final VkDevice device;
     public final VkQueue queue;
+    /** Held while something is given to {@link #queue}, because a second thread presents. */
+    final Object queueLock = new Object();
     public final int queueFamily;
     public final long allocator;
 
@@ -343,7 +345,9 @@ public final class VulkanContext implements AutoCloseable {
     }
 
     public void waitIdle() {
-        vkDeviceWaitIdle(device);
+        synchronized (queueLock) {
+            vkDeviceWaitIdle(device);
+        }
     }
 
     /**

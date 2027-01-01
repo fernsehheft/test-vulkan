@@ -50,8 +50,11 @@ public final class SectionDraws {
         MeshData.DrawState state = mesh.drawState();
         // The order of translucent quads matters.
         if (layer.sortOnUpload() || mesh.indexBuffer() != null || state.mode() != VertexFormat.Mode.QUADS || state.format() != DefaultVertexFormat.BLOCK) return;
-        ((Sided) mesh).pyroclast$setSides(BlockSides.sort(MemoryUtil.memAddress(mesh.vertexBuffer()), state.vertexCount() / 4, state.format().getVertexSize(),
-                layer == ChunkSectionLayer.CUTOUT && EngineOptions.skipInnerLeaves ? leaves : null));
+        long vertices = MemoryUtil.memAddress(mesh.vertexBuffer());
+        int quads = state.vertexCount() / 4, stride = state.format().getVertexSize();
+        ((Sided) mesh).pyroclast$setSides(layer != ChunkSectionLayer.CUTOUT ? BlockSides.sort(vertices, quads, stride)
+                : BlockSides.sortLayered(vertices, quads, stride, EngineOptions.solidQuads ? WholeTextures.blocks() : null,
+                        EngineOptions.skipInnerLeaves ? leaves : null));
     }
 
     /** Stores the vertices of a new mesh in less memory, if possible. Comes after everything else that reads them. */

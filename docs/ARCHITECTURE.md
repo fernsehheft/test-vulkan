@@ -133,6 +133,10 @@ it in `backend/` and creates the window without an OpenGL context.
   has changed it.
 - `world/FastWorlds` and its mixins make the integrated server generate chunks faster. Only steps that write to
   nothing but their own chunk may run at the same time: features also place blocks in the chunks around them.
+- `Swapchain` (core) presents on a thread of its own, one image at a time. Everything that touches the queue holds
+  `VulkanContext.queueLock`. A frame is submitted in two parts, and only the copy to the window waits for its image.
+- `WholeTextures` knows which sprites have no transparent pixel. Quads with them come first in meshes with holes and
+  are drawn with the solid pipeline, unless a shader pack is in use.
 - `GpuTimes` (core) logs how long the GPU works on each part of a frame, with
   `-Dpyroclast.gpuTimes=true`.
 - `OpenGlBridge` lets OpenGL calls of other mods record into the same command

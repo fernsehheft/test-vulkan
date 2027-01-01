@@ -78,17 +78,42 @@ class BlockSidesTest {
                 data.putInt(at + 12, q);
             }
         }
-        int[] starts = BlockSides.sort(MemoryUtil.memAddress(data), 4, STRIDE, (bx, by, bz) -> bx >= 1 && bx <= 3 && by == 0 && bz == 0);
-        assertEquals(2 * BlockSides.GROUPS + 1, starts.length);
-        assertEquals(3, starts[BlockSides.GROUPS]);
-        assertEquals(4, starts[2 * BlockSides.GROUPS]);
+        BlockSides.Leaves leaves = (bx, by, bz) -> bx >= 1 && bx <= 3 && by == 0 && bz == 0;
+        int[] starts = BlockSides.sortLayered(MemoryUtil.memAddress(data), 4, STRIDE, null, leaves);
+        assertEquals(BlockSides.LAYERED + 1, starts.length);
+        assertEquals(0, starts[BlockSides.GROUPS]);
+        assertEquals(3, starts[2 * BlockSides.GROUPS]);
+        assertEquals(4, starts[BlockSides.LAYERED]);
         int[] order = {0, 2, 3, 1};
         for (int q = 0; q < 4; q++) assertEquals(order[q], data.getInt(q * 4 * STRIDE + 12));
         BlockSides.Viewer viewer = new BlockSides.Viewer();
-        assertEquals((1 << 2 * BlockSides.GROUPS) - 1, viewer.visibleWithInner(0, 0, 0));
+        assertEquals((1 << BlockSides.LAYERED) - 1, viewer.visibleLayered(0, 0, 0));
         viewer.move(8, 8, 8);
-        assertEquals(viewer.visible(3, 0, 0) * (1 | 1 << BlockSides.GROUPS), viewer.visibleWithInner(3, 0, 0));
-        assertEquals(viewer.visible(4, 0, 0), viewer.visibleWithInner(4, 0, 0));
+        int twice = 1 | 1 << BlockSides.GROUPS;
+        assertEquals(viewer.visible(3, 0, 0) * (twice | 1 << 2 * BlockSides.GROUPS), viewer.visibleLayered(3, 0, 0));
+        assertEquals(viewer.visible(4, 0, 0) * twice, viewer.visibleLayered(4, 0, 0));
+    }
+
+    @Test
+    void putsQuadsWithoutHolesFirst() {
+        ByteBuffer data = ByteBuffer.allocateDirect(4 * 4 * STRIDE).order(ByteOrder.nativeOrder());
+        float[] middles = {0.25f, 0.75f, 0.25f, 0.75f};
+        for (int q = 0; q < 4; q++) {
+            for (int v = 0; v < 4; v++) {
+                int at = (q * 4 + v) * STRIDE;
+                data.putFloat(at, 1);
+                data.putFloat(at + 4, v == 1 || v == 2 ? 1 : 0);
+                data.putFloat(at + 8, v >= 2 ? 1 : 0);
+                data.putInt(at + 12, q);
+                data.putFloat(at + 16, middles[q] + (v >= 2 ? 0.01f : -0.01f));
+                data.putFloat(at + 20, 0.5f);
+            }
+        }
+        int[] starts = BlockSides.sortLayered(MemoryUtil.memAddress(data), 4, STRIDE, (u, v) -> u > 0.745f && u < 0.755f, null);
+        assertEquals(2, starts[BlockSides.GROUPS]);
+        assertEquals(4, starts[2 * BlockSides.GROUPS]);
+        int[] order = {1, 3, 0, 2};
+        for (int q = 0; q < 4; q++) assertEquals(order[q], data.getInt(q * 4 * STRIDE + 12));
     }
 
     private static boolean faces(ByteBuffer data, int quad, double x, double y, double z, int a, int b, int c) {

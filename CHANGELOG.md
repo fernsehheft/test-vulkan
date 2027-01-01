@@ -19,6 +19,11 @@ and add a section here.
 - 1.21.11: New landscape in singleplayer is generated faster. Several chunks get their surface at the same time,
   strongholds are searched for when one can be near, and the noise behind the landscape takes less time. Worlds stay
   the same. `fastWorlds=false` switches this off, and it stays off with C2ME.
+- Finished frames are handed to the window on a thread of their own, so the game can already prepare the next one, and
+  the graphics card no longer waits for the window before it starts a frame. `presentThread=false` switches the
+  thread off.
+- 1.21.11: Quads without holes, such as the top of grass blocks, are drawn like solid blocks, which are cheaper for the
+  graphics card. `solidQuads=false` switches this off.
 
 **Good to know:** A mod that changes how particles collide through `Entity.collideBoundingBox` is not asked for
 particles that have only air around them. *Fast Particles* in the settings switches that off.

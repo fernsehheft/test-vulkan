@@ -11,9 +11,17 @@ import static org.lwjgl.system.MemoryUtil.*;
 public final class BlockSides {
     private static final int NORTH = 0, WEST = 1, UP = 2, OTHER = 3, EAST = 4, SOUTH = 5, DOWN = 6;
     public static final int GROUPS = 7;
+    /** Where the texture position is in a vertex. */
+    private static final int TEXTURE = 16;
     private static final int ALL = (1 << GROUPS) - 1;
-    /** With inner leaves, which follow in groups of their own in the same order. */
-    private static final int ALL_WITH_INNER = (1 << 2 * GROUPS) - 1;
+    /**
+     * Layers whose textures have holes use three times the groups, each time in the same order: first the quads without
+     * holes, then the others, then inner leaves.
+     */
+    public static final int LAYERED = 3 * GROUPS;
+    /** The groups of quads without holes in such a layer, one bit for each. They can be drawn like solid blocks. */
+    public static final int WITHOUT_HOLES = ALL;
+    private static final int ALL_LAYERED = (1 << LAYERED) - 1;
     /** Inner leaves are drawn up to this many sections away. */
     private static final int INNER_DISTANCE = 3;
     /** Views from slightly beside the camera position, such as bobbing, must not show gaps. */
@@ -28,7 +36,12 @@ public final class BlockSides {
      * @return the first quad of each group, and the number of quads as the last entry
      */
     public static int[] sort(long vertices, int quads, int stride) {
-        return sort(vertices, quads, stride, null);
+        return sort(vertices, quads, stride, GROUPS, null, null);
+    }
+
+    /** Which textures have no holes. */
+    public interface Textures {
+        boolean isWhole(float u, float v);
     }
 
     /** Which blocks of a section and around it are leaves. */
@@ -38,19 +51,31 @@ public final class BlockSides {
     }
 
     /**
-     * The same, but sides deep inside of leaves go into groups of their own, after the others. There are many of them,
-     * and from far away they can hardly be seen. The first ones behind the surface do not count, as otherwise the sky
-     * would shine through the holes in the surface.
+     * Sorts into {@link #LAYERED} groups.
+     *
+     * <p>Quads without holes come first: they lie below those with holes, such as the colored edge of grass blocks.
+     *
+     * <p>Sides deep inside of leaves come last. There are many of them, and from far away they can hardly be seen. The
+     * first ones behind the surface do not count, as otherwise the sky would shine through the holes in the surface.
+     *
+     * @param textures null if all quads may have holes
+     * @param leaves   null if there are no inner leaves
      */
-    public static int[] sort(long vertices, int quads, int stride, Leaves leaves) {
-        int all = leaves != null ? 2 * GROUPS : GROUPS;
+    public static int[] sortLayered(long vertices, int quads, int stride, Textures textures, Leaves leaves) {
+        return sort(vertices, quads, stride, LAYERED, textures, leaves);
+    }
+
+    private static int[] sort(long vertices, int quads, int stride, int all, Textures textures, Leaves leaves) {
         int[] starts = new int[all + 1];
         byte[] groups = new byte[quads];
         long quadSize = 4L * stride;
         boolean sorted = true;
         for (int i = 0; i < quads; i++) {
-            int group = group(vertices + i * quadSize, stride);
-            if (leaves != null && group != OTHER && isDeep(vertices + i * quadSize, stride, group, leaves)) group += GROUPS;
+            long quad = vertices + i * quadSize;
+            int group = group(quad, stride);
+            if (all == LAYERED && (textures == null || !isWhole(quad, stride, textures))) {
+                group += leaves != null && group != OTHER && isDeep(quad, stride, group, leaves) ? 2 * GROUPS : GROUPS;
+            }
             groups[i] = (byte) group;
             starts[group + 1]++;
             if (i > 0 && groups[i - 1] > group) sorted = false;
@@ -66,6 +91,15 @@ public final class BlockSides {
             nmemFree(copy);
         }
         return starts;
+    }
+
+    private static boolean isWhole(long quad, int stride, Textures textures) {
+        float u = 0, v = 0;
+        for (int i = 0; i < 4; i++) {
+            u += memGetFloat(quad + (long) i * stride + TEXTURE) / 4;
+            v += memGetFloat(quad + (long) i * stride + TEXTURE + 4) / 4;
+        }
+        return textures.isWhole(u, v);
     }
 
     private static boolean isDeep(long quad, int stride, int group, Leaves leaves) {
@@ -155,13 +189,14 @@ public final class BlockSides {
             return groups;
         }
 
-        /** The same with the groups of inner leaves. */
-        public int visibleWithInner(int x, int y, int z) {
-            if (everything) return ALL_WITH_INNER;
+        /** The same for {@link #sortLayered}. For others the additional bits do no harm. */
+        public int visibleLayered(int x, int y, int z) {
+            if (everything) return ALL_LAYERED;
             int groups = visible(x, y, z);
             boolean near = x >= lowX - INNER_DISTANCE && x <= highX + INNER_DISTANCE && y >= lowY - INNER_DISTANCE && y <= highY + INNER_DISTANCE
                     && z >= lowZ - INNER_DISTANCE && z <= highZ + INNER_DISTANCE;
-            return near ? groups | groups << GROUPS : groups;
+            int drawn = groups | groups << GROUPS;
+            return near ? drawn | groups << 2 * GROUPS : drawn;
         }
     }
 }

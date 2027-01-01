@@ -38,6 +38,10 @@ public final class Commands implements AutoCloseable {
         final long pool;
         final VkCommandBuffer cmd;
         final VkCommandBuffer upload;
+        final VkCommandBuffer last;
+        boolean split;
+        /** Whether someone asked for a command buffer, so that there may be work in it. */
+        boolean used;
         boolean uploadStarted;
         long serial;
         final List<VulkanBuffer> chunks = new ArrayList<>();
@@ -51,11 +55,12 @@ public final class Commands implements AutoCloseable {
                 VulkanException.check(vkCreateCommandPool(ctx.device, VkCommandPoolCreateInfo.calloc(stack).sType$Default()
                         .flags(VK_COMMAND_POOL_CREATE_TRANSIENT_BIT).queueFamilyIndex(ctx.queueFamily), null, handle), "vkCreateCommandPool");
                 pool = handle.get(0);
-                PointerBuffer buffer = stack.mallocPointer(2);
+                PointerBuffer buffer = stack.mallocPointer(3);
                 VulkanException.check(vkAllocateCommandBuffers(ctx.device, VkCommandBufferAllocateInfo.calloc(stack).sType$Default()
-                        .commandPool(pool).level(VK_COMMAND_BUFFER_LEVEL_PRIMARY).commandBufferCount(2), buffer), "vkAllocateCommandBuffers");
+                        .commandPool(pool).level(VK_COMMAND_BUFFER_LEVEL_PRIMARY).commandBufferCount(3), buffer), "vkAllocateCommandBuffers");
                 cmd = new VkCommandBuffer(buffer.get(0), ctx.device);
                 upload = new VkCommandBuffer(buffer.get(1), ctx.device);
+                last = new VkCommandBuffer(buffer.get(2), ctx.device);
             }
         }
 
@@ -66,6 +71,8 @@ public final class Commands implements AutoCloseable {
             chunk = 0;
             chunkOffset = 0;
             uploadStarted = false;
+            split = false;
+            used = false;
             vkResetCommandPool(ctx.device, pool, 0);
         }
 
@@ -141,7 +148,19 @@ public final class Commands implements AutoCloseable {
 
     /** The command buffer being recorded. */
     public VkCommandBuffer cmd() {
-        return current.cmd;
+        current.used = true;
+        return current.split ? current.last : current.cmd;
+    }
+
+    /**
+     * Everything recorded from now on waits for the semaphore given to {@link #submit(long, long, long)}. What was
+     * recorded before can start at once. Must be called outside of rendering, and only once per submission counts.
+     */
+    void split() {
+        if (current.split) return;
+        VulkanException.check(vkEndCommandBuffer(current.cmd), "vkEndCommandBuffer");
+        current.split = true;
+        start(current.last);
     }
 
     /**
@@ -150,6 +169,7 @@ public final class Commands implements AutoCloseable {
      * does not interrupt rendering. Its transfer writes are visible to all later work.
      */
     public VkCommandBuffer uploadCmd() {
+        current.used = true;
         if (!current.uploadStarted) {
             current.uploadStarted = true;
             start(current.upload);
@@ -168,6 +188,11 @@ public final class Commands implements AutoCloseable {
     /** The serial that completes when everything recorded so far, once submitted, has finished. */
     public long currentSerial() {
         return current.serial;
+    }
+
+    /** The serial that completes when all work recorded so far has finished. Right after a submission that is the submitted one. */
+    public long recordedSerial() {
+        return current.used ? current.serial : current.serial - 1;
     }
 
     /** Runs {@code release} when the GPU can no longer use anything recorded so far. */
@@ -205,14 +230,14 @@ public final class Commands implements AutoCloseable {
     }
 
     /**
-     * @param wait   binary semaphore to wait for at {@code waitStage}, or NULL
+     * @param wait   binary semaphore that the work after {@link #split}, or all of it, waits for at {@code waitStage}, or NULL
      * @param signal binary semaphore to signal when done, or NULL
      */
     public long submit(long wait, long waitStage, long signal) {
         Batch batch = current;
         // begin() reuses the batch, with a new serial, if the GPU is already done with it.
         long serial = batch.serial;
-        VulkanException.check(vkEndCommandBuffer(batch.cmd), "vkEndCommandBuffer");
+        VulkanException.check(vkEndCommandBuffer(batch.split ? batch.last : batch.cmd), "vkEndCommandBuffer");
         try (MemoryStack stack = stackPush()) {
             VkCommandBufferSubmitInfo.Buffer buffers = VkCommandBufferSubmitInfo.calloc(batch.uploadStarted ? 2 : 1, stack);
             if (batch.uploadStarted) {
@@ -230,13 +255,20 @@ public final class Commands implements AutoCloseable {
             if (signal != NULL) {
                 signals.get(1).sType$Default().semaphore(signal).stageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
             }
-            VkSubmitInfo2.Buffer info = VkSubmitInfo2.calloc(1, stack).sType$Default()
-                    .pCommandBufferInfos(buffers)
-                    .pSignalSemaphoreInfos(signals);
-            if (wait != NULL) {
-                info.pWaitSemaphoreInfos(VkSemaphoreSubmitInfo.calloc(1, stack).sType$Default().semaphore(wait).stageMask(waitStage));
+            VkSubmitInfo2.Buffer info = VkSubmitInfo2.calloc(batch.split ? 2 : 1, stack);
+            info.get(0).sType$Default().pCommandBufferInfos(buffers);
+            VkSubmitInfo2 end = info.get(info.capacity() - 1);
+            if (batch.split) {
+                VkCommandBufferSubmitInfo.Buffer last = VkCommandBufferSubmitInfo.calloc(1, stack).sType$Default().commandBuffer(batch.last);
+                end.sType$Default().pCommandBufferInfos(last);
             }
-            VulkanException.check(vkQueueSubmit2(ctx.queue, info, NULL), "vkQueueSubmit2");
+            end.pSignalSemaphoreInfos(signals);
+            if (wait != NULL) {
+                end.pWaitSemaphoreInfos(VkSemaphoreSubmitInfo.calloc(1, stack).sType$Default().semaphore(wait).stageMask(waitStage));
+            }
+            synchronized (ctx.queueLock) {
+                VulkanException.check(vkQueueSubmit2(ctx.queue, info, NULL), "vkQueueSubmit2");
+            }
         }
         pending.add(batch);
         begin();

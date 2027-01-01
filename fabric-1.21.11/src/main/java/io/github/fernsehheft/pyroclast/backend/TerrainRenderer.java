@@ -192,6 +192,7 @@ public final class TerrainRenderer {
     private int[] fadingIndex = new int[256];
     private final BlockSides.Viewer viewer = new BlockSides.Viewer();
     private int listVersion = -1;
+    private boolean solidQuads;
     private int meshVersion;
     private SectionDraws.Use use = new SectionDraws.Use();
     private @Nullable GpuBufferSlice sharedSection;
@@ -225,7 +226,7 @@ public final class TerrainRenderer {
         int meshes = VisibleSections.meshVersion();
         // Light for shadows comes from everywhere on one side, so nothing is left out there.
         boolean moved = shadow || !EngineOptions.skipHiddenSides ? viewer.showEverything() : viewer.move(x, y, z);
-        if (list == listVersion && meshes == meshVersion && !moved) fadeIn();
+        if (list == listVersion && meshes == meshVersion && !moved && solidQuads == (VulkanDevice.packs() == null)) fadeIn();
         else collect(visible);
         listVersion = list;
         meshVersion = meshes;
@@ -249,6 +250,8 @@ public final class TerrainRenderer {
         // Buffers that are no longer visible keep the old object with the last submission that used them.
         use = new SectionDraws.Use();
         long now = Util.getMillis();
+        // A shader pack may treat the layers differently.
+        solidQuads = VulkanDevice.packs() == null;
         SectionDraws[] known = shadow ? null : VisibleSections.draws(visible);
         for (int i = 0, n = visible.size(); i < n; i++) {
             SectionDraws draws = known == null ? SectionDraws.of(visible.get(i).getSectionMesh()) : known[i];
@@ -258,8 +261,12 @@ public final class TerrainRenderer {
             else draws.camera = use;
             long position = section.getSectionNode();
             int x = SectionPos.x(position), y = SectionPos.y(position), z = SectionPos.z(position);
-            int groups = viewer.visibleWithInner(x, y, z);
-            for (SectionDraws.Part part = draws.first; part != null; part = part.next()) layers[part.layer()].add(part, sectionCount, groups);
+            int groups = viewer.visibleLayered(x, y, z);
+            for (SectionDraws.Part part = draws.first; part != null; part = part.next()) {
+                boolean split = solidQuads && part.sides() != null && part.sides().length > BlockSides.LAYERED;
+                if (split) layers[ChunkSectionLayer.SOLID.ordinal()].add(part, sectionCount, groups & BlockSides.WITHOUT_HOLES);
+                layers[part.layer()].add(part, sectionCount, split ? groups & ~BlockSides.WITHOUT_HOLES : groups);
+            }
             float visibility = section.getVisibility(now);
             if (visibility < 1) {
                 if (fading.size() == fadingIndex.length) fadingIndex = Arrays.copyOf(fadingIndex, fadingIndex.length * 2);

@@ -8,6 +8,8 @@ import static org.lwjgl.vulkan.VK13.*;
 
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.concurrent.locks.LockSupport;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -28,6 +30,7 @@ public final class Swapchain implements AutoCloseable {
     private boolean stale = true;
     private int acquired = -1;
     private long acquiredSemaphore;
+    private final Presenter presenter = EngineOptions.presentThread ? new Presenter() : null;
 
     public Swapchain(VulkanContext ctx, Commands commands) {
         this.ctx = ctx;
@@ -63,6 +66,8 @@ public final class Swapchain implements AutoCloseable {
      */
     public void blit(VulkanImage source, int sourceWidth, int sourceHeight, boolean flip) {
         if (acquired < 0 && !acquire(sourceWidth, sourceHeight)) return;
+        // Only the copy needs the image of the window, the frame itself does not have to wait for it.
+        commands.split();
         VkCommandBuffer cmd = commands.cmd();
         source.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         barrier(cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -98,19 +103,100 @@ public final class Swapchain implements AutoCloseable {
         if (acquired < 0) return commands.submit();
         long signal = presentSemaphores[acquired];
         long serial = commands.submit(acquiredSemaphore, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, signal);
-        try (MemoryStack stack = stackPush()) {
-            VkPresentInfoKHR info = VkPresentInfoKHR.calloc(stack).sType$Default()
-                    .pWaitSemaphores(stack.longs(signal))
-                    .swapchainCount(1).pSwapchains(stack.longs(handle)).pImageIndices(stack.ints(acquired));
-            int result = vkQueuePresentKHR(ctx.queue, info);
-            if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) stale = true;
-            else VulkanException.check(result, "vkQueuePresentKHR");
-        }
+        if (presenter == null) finish(present(signal, acquired));
+        else presenter.start(signal, acquired);
         acquired = -1;
         return serial;
     }
 
+    /** Hands the image to the window system, which can take a third of a frame. */
+    private int present(long signal, int image) {
+        try (MemoryStack stack = stackPush()) {
+            VkPresentInfoKHR info = VkPresentInfoKHR.calloc(stack).sType$Default()
+                    .pWaitSemaphores(stack.longs(signal))
+                    .swapchainCount(1).pSwapchains(stack.longs(handle)).pImageIndices(stack.ints(image));
+            synchronized (ctx.queueLock) {
+                return vkQueuePresentKHR(ctx.queue, info);
+            }
+        }
+    }
+
+    private void finish(int result) {
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) stale = true;
+        else VulkanException.check(result, "vkQueuePresentKHR");
+    }
+
+    /** Waits until the last image was handed over. Needed before anything else is done with the swapchain. */
+    public void await() {
+        if (presenter != null) finish(presenter.await());
+    }
+
+    /** Presents on a thread of its own, one image at a time, so that the next frame can already be prepared. */
+    private final class Presenter implements Runnable {
+        private static final int SPINS = 2000;
+
+        private final Thread thread = new Thread(this, "Pyroclast present");
+        /** Set by the render thread, cleared by this thread. It also publishes the other fields. */
+        private volatile boolean busy;
+        private volatile boolean stopped;
+        private volatile Thread waiting;
+        private long signal;
+        private int image;
+        private int result = VK_SUCCESS;
+
+        Presenter() {
+            thread.setDaemon(true);
+            thread.setPriority(Thread.MAX_PRIORITY);
+            thread.start();
+        }
+
+        void start(long signal, int image) {
+            finish(await());
+            this.signal = signal;
+            this.image = image;
+            busy = true;
+            LockSupport.unpark(thread);
+        }
+
+        /** Returns the result of the last present, once. */
+        int await() {
+            if (busy) {
+                for (int i = 0; busy && i < SPINS; i++) Thread.onSpinWait();
+                waiting = Thread.currentThread();
+                while (busy) LockSupport.park(this);
+                waiting = null;
+            }
+            int last = result;
+            result = VK_SUCCESS;
+            return last;
+        }
+
+        void stop() {
+            stopped = true;
+            LockSupport.unpark(thread);
+        }
+
+        @Override
+        public void run() {
+            while (!stopped) {
+                if (!busy) {
+                    LockSupport.park(this);
+                    continue;
+                }
+                int value = VK_ERROR_UNKNOWN;
+                try {
+                    value = present(signal, image);
+                } finally {
+                    result = value;
+                    busy = false;
+                    LockSupport.unpark(waiting);
+                }
+            }
+        }
+    }
+
     private boolean acquire(int wantedWidth, int wantedHeight) {
+        await();
         try (MemoryStack stack = stackPush()) {
             IntBuffer index = stack.mallocInt(1);
             for (int attempt = 0; attempt < 3; attempt++) {
@@ -222,6 +308,10 @@ public final class Swapchain implements AutoCloseable {
 
     @Override
     public void close() {
+        if (presenter != null) {
+            presenter.await();
+            presenter.stop();
+        }
         ctx.waitIdle();
         destroySwapchain();
         for (long semaphore : acquireSemaphores) vkDestroySemaphore(ctx.device, semaphore, null);
