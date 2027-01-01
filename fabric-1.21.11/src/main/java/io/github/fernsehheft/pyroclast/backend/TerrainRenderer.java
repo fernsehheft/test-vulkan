@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.renderer.DynamicUniforms;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
@@ -75,7 +76,7 @@ public final class TerrainRenderer {
                 return;
             }
             int start = -1;
-            for (int g = 0; g < BlockSides.GROUPS; g++) {
+            for (int g = 0; g < sides.length - 1; g++) {
                 if ((groups >> g & 1) != 0) {
                     if (start < 0) start = sides[g];
                 } else if (start >= 0) {
@@ -83,7 +84,7 @@ public final class TerrainRenderer {
                     start = -1;
                 }
             }
-            int end = sides[BlockSides.GROUPS];
+            int end = sides[sides.length - 1];
             if (start >= 0 && end > start) add(part, section, start * 4, (end - start) * 6);
         }
 
@@ -257,7 +258,7 @@ public final class TerrainRenderer {
             else draws.camera = use;
             long position = section.getSectionNode();
             int x = SectionPos.x(position), y = SectionPos.y(position), z = SectionPos.z(position);
-            int groups = viewer.visible(x, y, z);
+            int groups = viewer.visibleWithInner(x, y, z);
             for (SectionDraws.Part part = draws.first; part != null; part = part.next()) layers[part.layer()].add(part, sectionCount, groups);
             float visibility = section.getVisibility(now);
             if (visibility < 1) {
@@ -302,6 +303,7 @@ public final class TerrainRenderer {
         if (draws == 0) return true;
         if (quadIndices == null) quadIndices = createQuadIndices();
 
+        boolean plainTextures = Minecraft.getInstance().options.textureFiltering().get() == TextureFilteringMethod.NONE;
         RenderTarget target = group.outputTarget();
         try (VulkanRenderPass pass = (VulkanRenderPass) device.encoder.createRenderPass(() -> "Terrain " + group.label(), target.getColorTextureView(),
                 OptionalInt.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
@@ -317,7 +319,7 @@ public final class TerrainRenderer {
                 Layer meshes = layers[layer.ordinal()];
                 if (meshes.count == 0) continue;
                 VulkanPipeline usual = device.batchedPipeline(layer.pipeline());
-                VulkanPipeline packed = device.packedPipeline(layer.pipeline());
+                VulkanPipeline packed = device.packedPipeline(layer.pipeline(), plainTextures);
                 Commands.Transient memory = device.commands.allocate((long) meshes.written * COMMAND_SIZE, 4);
                 memIntBuffer(memory.address(), meshes.written * (COMMAND_SIZE / 4)).put(meshes.commands, 0, meshes.written * (COMMAND_SIZE / 4));
                 for (Batch batch : meshes.batches) {

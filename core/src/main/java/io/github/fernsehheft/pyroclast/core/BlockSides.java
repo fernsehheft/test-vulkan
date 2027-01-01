@@ -12,6 +12,10 @@ public final class BlockSides {
     private static final int NORTH = 0, WEST = 1, UP = 2, OTHER = 3, EAST = 4, SOUTH = 5, DOWN = 6;
     public static final int GROUPS = 7;
     private static final int ALL = (1 << GROUPS) - 1;
+    /** With inner leaves, which follow in groups of their own in the same order. */
+    private static final int ALL_WITH_INNER = (1 << 2 * GROUPS) - 1;
+    /** Inner leaves are drawn up to this many sections away. */
+    private static final int INNER_DISTANCE = 3;
     /** Views from slightly beside the camera position, such as bobbing, must not show gaps. */
     private static final double MARGIN = 1;
 
@@ -24,27 +28,60 @@ public final class BlockSides {
      * @return the first quad of each group, and the number of quads as the last entry
      */
     public static int[] sort(long vertices, int quads, int stride) {
-        int[] starts = new int[GROUPS + 1];
+        return sort(vertices, quads, stride, null);
+    }
+
+    /** Which blocks of a section and around it are leaves. */
+    public interface Leaves {
+        /** @param x from -2 to 17, like the others */
+        boolean at(int x, int y, int z);
+    }
+
+    /**
+     * The same, but sides deep inside of leaves go into groups of their own, after the others. There are many of them,
+     * and from far away they can hardly be seen. The first ones behind the surface do not count, as otherwise the sky
+     * would shine through the holes in the surface.
+     */
+    public static int[] sort(long vertices, int quads, int stride, Leaves leaves) {
+        int all = leaves != null ? 2 * GROUPS : GROUPS;
+        int[] starts = new int[all + 1];
         byte[] groups = new byte[quads];
         long quadSize = 4L * stride;
         boolean sorted = true;
         for (int i = 0; i < quads; i++) {
             int group = group(vertices + i * quadSize, stride);
+            if (leaves != null && group != OTHER && isDeep(vertices + i * quadSize, stride, group, leaves)) group += GROUPS;
             groups[i] = (byte) group;
             starts[group + 1]++;
             if (i > 0 && groups[i - 1] > group) sorted = false;
         }
-        for (int g = 0; g < GROUPS; g++) starts[g + 1] += starts[g];
+        for (int g = 0; g < all; g++) starts[g + 1] += starts[g];
         if (sorted) return starts;
-        int[] next = starts.clone();
+        int[] target = starts.clone();
         long copy = nmemAllocChecked(quads * quadSize);
         try {
             memCopy(vertices, copy, quads * quadSize);
-            for (int i = 0; i < quads; i++) memCopy(copy + i * quadSize, vertices + next[groups[i]]++ * quadSize, quadSize);
+            for (int i = 0; i < quads; i++) memCopy(copy + i * quadSize, vertices + target[groups[i]]++ * quadSize, quadSize);
         } finally {
             nmemFree(copy);
         }
         return starts;
+    }
+
+    private static boolean isDeep(long quad, int stride, int group, Leaves leaves) {
+        int axis = group == EAST || group == WEST ? 0 : group == UP || group == DOWN ? 1 : 2;
+        // The middle of two corners that are not beside each other.
+        float x = (memGetFloat(quad) + memGetFloat(quad + 2L * stride)) / 2, y = (memGetFloat(quad + 4) + memGetFloat(quad + 2L * stride + 4)) / 2,
+                z = (memGetFloat(quad + 8) + memGetFloat(quad + 2L * stride + 8)) / 2;
+        float edge = axis == 0 ? x : axis == 1 ? y : z;
+        // Leaves of resource packs may have sides inside or outside of the block, too.
+        if (edge != (int) edge || !(x >= 0 && x <= 16 && y >= 0 && y <= 16 && z >= 0 && z <= 16)) return false;
+        int bx = (int) x, by = (int) y, bz = (int) z;
+        // One block behind the side, and two in front of it.
+        for (int i = group == EAST || group == UP || group == SOUTH ? -1 : -2, end = i + 3; i < end; i++) {
+            if (!leaves.at(axis == 0 ? bx + i : bx, axis == 1 ? by + i : by, axis == 2 ? bz + i : bz)) return false;
+        }
+        return true;
     }
 
     private static int group(long a, int stride) {
@@ -116,6 +153,15 @@ public final class BlockSides {
             if (highZ >= z) groups |= 1 << SOUTH;
             if (lowZ <= z) groups |= 1 << NORTH;
             return groups;
+        }
+
+        /** The same with the groups of inner leaves. */
+        public int visibleWithInner(int x, int y, int z) {
+            if (everything) return ALL_WITH_INNER;
+            int groups = visible(x, y, z);
+            boolean near = x >= lowX - INNER_DISTANCE && x <= highX + INNER_DISTANCE && y >= lowY - INNER_DISTANCE && y <= highY + INNER_DISTANCE
+                    && z >= lowZ - INNER_DISTANCE && z <= highZ + INNER_DISTANCE;
+            return near ? groups | groups << GROUPS : groups;
         }
     }
 }

@@ -80,6 +80,31 @@ final class ShaderTranslator {
         return translateBatched(rest.toString(), fragment, attributes, true);
     }
 
+    private static final Pattern SAMPLED = Pattern.compile("\\(\\s*UseRgss\\s*==\\s*1\\s*\\?[^:;]*:\\s*sampleNearest\\s*(\\([^;]*?TextureSize\\s*\\))\\s*\\)");
+
+    /**
+     * A terrain shader that reads textures faster, for the setting without texture filtering. The game's shader has the
+     * graphics card compute the mipmap level from two gradients, which takes several times as long as giving it the level.
+     * Returns null if the shader is not the game's.
+     */
+    static @Nullable String withPlainTextures(String fragment) {
+        Matcher sampled = SAMPLED.matcher(fragment);
+        Matcher main = MAIN.matcher(fragment);
+        if (!main.find() || !sampled.find(main.end()) || !fragment.contains("textureGrad")) return null;
+        return fragment.substring(0, main.start()) + """
+                vec4 pyroclast_sample(sampler2D source, vec2 uv, vec2 pixelSize) {
+                    vec2 du = dFdx(uv), dv = dFdy(uv);
+                    vec2 texelScreenSize = sqrt(du * du + dv * dv);
+                    vec2 texels = uv / pixelSize;
+                    vec2 center = round(texels) - 0.5;
+                    vec2 offset = clamp((texels - center - 0.5) * pixelSize / texelScreenSize + 0.5, 0.0, 1.0);
+                    du /= pixelSize;
+                    dv /= pixelSize;
+                    return textureLod(source, (center + offset) * pixelSize, 0.5 * log2(max(max(dot(du, du), dot(dv, dv)), 1e-9)));
+                }
+                """ + fragment.substring(main.start(), sampled.start()) + "pyroclast_sample" + sampled.group(1) + fragment.substring(sampled.end());
+    }
+
     private static @Nullable Result translateBatched(String vertex, String fragment, VertexFormat attributes, boolean packed) {
         Matcher vertexBlock = SECTION_BLOCK.matcher(vertex);
         if (!vertexBlock.find()) return null;

@@ -74,6 +74,8 @@ public final class VulkanDevice extends GlDevice {
     private final Map<RenderPipeline, VulkanPipeline> pipelines = new IdentityHashMap<>();
     private final Map<RenderPipeline, VulkanPipeline> batchedPipelines = new IdentityHashMap<>();
     private final Map<RenderPipeline, VulkanPipeline> packedPipelines = new IdentityHashMap<>();
+    /** The same with {@link ShaderTranslator#withPlainTextures}. */
+    private final Map<RenderPipeline, VulkanPipeline> plainPipelines = new IdentityHashMap<>();
     /** Read by the threads that build meshes. */
     private static volatile boolean packsTerrain;
     private final Map<RenderPipeline, VulkanPipeline> particlePipelines = new IdentityHashMap<>();
@@ -362,6 +364,24 @@ public final class VulkanDevice extends GlDevice {
         return compiled != null ? compiled : compilePacked(pipeline, shaderSource);
     }
 
+    /** @param plainTextures whether texture filtering is off */
+    VulkanPipeline packedPipeline(RenderPipeline pipeline, boolean plainTextures) {
+        VulkanPipeline compiled = plainTextures ? plainPipelines.get(pipeline) : null;
+        if (compiled != null) return compiled;
+        VulkanPipeline usual = packedPipeline(pipeline);
+        if (!plainTextures || !usual.isValid()) return usual;
+        try {
+            String fragment = ShaderTranslator.withPlainTextures(source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, shaderSource));
+            compiled = fragment == null ? usual : link(pipeline, ShaderTranslator.translatePacked(
+                    source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, shaderSource), fragment, pipeline.getVertexFormat()), VulkanPipeline.Input.PACKED);
+        } catch (VulkanException e) {
+            LOGGER.warn("Reading the textures of {} the usual way: {}", pipeline.getLocation(), e.getMessage());
+            compiled = usual;
+        }
+        plainPipelines.put(pipeline, compiled);
+        return compiled;
+    }
+
     private VulkanPipeline compilePacked(RenderPipeline pipeline, ShaderSource source) {
         VulkanPipeline result = null;
         try {
@@ -438,6 +458,8 @@ public final class VulkanDevice extends GlDevice {
         batchedPipelines.clear();
         old.addAll(packedPipelines.values());
         packedPipelines.clear();
+        for (VulkanPipeline plain : plainPipelines.values()) if (!old.contains(plain)) old.add(plain);
+        plainPipelines.clear();
         packsTerrain = false;
         old.addAll(particlePipelines.values());
         particlePipelines.clear();

@@ -10,6 +10,15 @@ and add a section here.
   particles in the air no longer look for blocks to collide with.
 - 1.21.11: Terrain takes half the graphics memory, so the graphics card has to read less for each frame.
   `packTerrain=false` in `config/pyroclast.properties` switches this off.
+- 1.21.11: Leaves deep inside of trees are no longer drawn when they are more than about 50 blocks away. In forests,
+  almost half of everything with holes in it was such leaves. `skipInnerLeaves=false` switches this off.
+- 1.21.11: Textures of blocks are read in a faster way when texture filtering is off. The picture stays the same
+  except for rounding.
+- 1.21.11: Animals and monsters take less processor time: corners that sides share are computed once, and angles are
+  brought into their range without a division.
+- 1.21.11: New landscape in singleplayer is generated faster. Several chunks get their surface at the same time,
+  strongholds are searched for when one can be near, and the noise behind the landscape takes less time. Worlds stay
+  the same. `fastWorlds=false` switches this off, and it stays off with C2ME.
 
 **Good to know:** A mod that changes how particles collide through `Entity.collideBoundingBox` is not asked for
 particles that have only air around them. *Fast Particles* in the settings switches that off.

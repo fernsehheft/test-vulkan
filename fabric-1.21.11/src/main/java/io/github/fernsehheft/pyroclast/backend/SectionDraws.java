@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.fernsehheft.pyroclast.core.BlockSides;
 import io.github.fernsehheft.pyroclast.core.PackedVertices;
+import io.github.fernsehheft.pyroclast.core.settings.EngineOptions;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionBuffers;
@@ -45,11 +46,12 @@ public final class SectionDraws {
     }
 
     /** Groups the quads of a new mesh. Runs on the thread that builds it. */
-    public static void groupSides(ChunkSectionLayer layer, MeshData mesh) {
+    public static void groupSides(ChunkSectionLayer layer, MeshData mesh, BlockSides.Leaves leaves) {
         MeshData.DrawState state = mesh.drawState();
         // The order of translucent quads matters.
         if (layer.sortOnUpload() || mesh.indexBuffer() != null || state.mode() != VertexFormat.Mode.QUADS || state.format() != DefaultVertexFormat.BLOCK) return;
-        ((Sided) mesh).pyroclast$setSides(BlockSides.sort(MemoryUtil.memAddress(mesh.vertexBuffer()), state.vertexCount() / 4, state.format().getVertexSize()));
+        ((Sided) mesh).pyroclast$setSides(BlockSides.sort(MemoryUtil.memAddress(mesh.vertexBuffer()), state.vertexCount() / 4, state.format().getVertexSize(),
+                layer == ChunkSectionLayer.CUTOUT && EngineOptions.skipInnerLeaves ? leaves : null));
     }
 
     /** Stores the vertices of a new mesh in less memory, if possible. Comes after everything else that reads them. */

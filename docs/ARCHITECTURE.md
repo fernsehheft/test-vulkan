@@ -60,7 +60,8 @@ The game computes every corner of every mob, chest, item and particle on the
 processor, each frame. `FastModels` and `QuadWriter` (core) write those corners
 straight to memory with the same values the game would write, so shader packs and
 other mods see no difference. They only step in where the vertex format is
-known; anything else goes through the game's own code.
+known; anything else goes through the game's own code. In 1.21.11, `Box` (core)
+transforms the corners that the sides of a box share only once.
 
 In 1.20.1 the game also starts a new draw whenever the texture changes, so a herd
 of mixed animals costs hundreds of draws. `EntityGroups` collects the layers of
@@ -121,11 +122,17 @@ it in `backend/` and creates the window without an OpenGL context.
   `VisibleSections` notices whether anything changed since the last frame.
 - `BlockSides` (core) groups the quads of opaque section meshes by the direction
   they face, on the thread that builds the mesh. Groups that point away from the
-  camera are not drawn. `EngineOptions.skipHiddenSides` switches this off.
+  camera are not drawn. `EngineOptions.skipHiddenSides` switches this off. Sides deep inside of leaves get groups of
+  their own, which are only drawn near the camera. `LeafMap` finds them by looking at the blocks around each side,
+  because Fabric's Indigo draws the blocks past the game's code.
 - `PackedVertices` (core) stores terrain vertices in 16 instead of 32 bytes, on the same
   thread. A mesh keeps the usual format if a value does not fit, if a shader pack is in use,
   or if a resource pack's terrain shader reads something that is left out.
   `-Dpyroclast.packTerrain=false` switches this off.
+- `ShaderTranslator.withPlainTextures` replaces how the game's terrain shader reads textures, unless a resource pack
+  has changed it.
+- `world/FastWorlds` and its mixins make the integrated server generate chunks faster. Only steps that write to
+  nothing but their own chunk may run at the same time: features also place blocks in the chunks around them.
 - `GpuTimes` (core) logs how long the GPU works on each part of a frame, with
   `-Dpyroclast.gpuTimes=true`.
 - `OpenGlBridge` lets OpenGL calls of other mods record into the same command

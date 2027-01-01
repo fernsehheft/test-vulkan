@@ -47,6 +47,54 @@ class QuadWriterTest {
 		nmemFree(memory);
 	}
 
+	@Test
+	void boxesAreTheSameAsTheirSides() {
+		Random random = new Random(3);
+		long memory = nmemAllocChecked(48 * QuadWriter.ENTITY_VERTEX), single = memory + 24 * QuadWriter.ENTITY_VERTEX;
+		for (int round = 0; round < 500; round++) {
+			int count = 1 + random.nextInt(6);
+			float[] size = {random.nextFloat(), random.nextFloat(), random.nextInt(4) == 0 ? 0 : random.nextFloat()};
+			float[] quads = new float[count * QuadWriter.QUAD], normals = new float[count * 3];
+			for (int i = 0; i < count; i++) {
+				normals[i * 3 + i % 3] = i < 3 ? 1 : -1;
+				for (int corner = 0; corner < 4; corner++) {
+					int at = i * QuadWriter.QUAD + corner * 5;
+					quads[at + i % 3] = i < 3 ? size[i % 3] : 0;
+					quads[at + (i + 1) % 3] = corner == 1 || corner == 2 ? size[(i + 1) % 3] : 0;
+					quads[at + (i + 2) % 3] = corner >= 2 ? size[(i + 2) % 3] : 0;
+					quads[at + 3] = random.nextFloat();
+					quads[at + 4] = random.nextFloat();
+				}
+			}
+			Matrix4f pose = new Matrix4f().translate(random.nextFloat() * 100 - 50, random.nextFloat() * 9, 3)
+				.rotateXYZ(random.nextFloat() * 6, random.nextFloat() * 6, random.nextFloat() * 6).scale(random.nextFloat() + 0.1f, -1, 1);
+			float width = round % 2 == 0 ? 1 : 0.5f, u = round % 2 == 0 ? 0 : 0.25f;
+			Box box = Box.of(quads, normals);
+			assertEquals(count, box.quads());
+			assertEquals((1 << Math.min(count, 3)) - 1, box.axes());
+			box.write(memory, pose, new int[] {10, 11, 12, 13, 14, 15}, u, width, u, width, 0x11223344, 5, 6);
+			for (int i = 0; i < count; i++) {
+				QuadWriter.entity(single + (long) i * 4 * QuadWriter.ENTITY_VERTEX, pose, quads, i * QuadWriter.QUAD, u, width, u, width, 0x11223344, 5, 6, 10 + i);
+			}
+			for (long at = 0; at < count * 4L * QuadWriter.ENTITY_VERTEX; at += 4) assertEquals(memGetInt(single + at), memGetInt(memory + at));
+		}
+		assertEquals(null, Box.of(new float[QuadWriter.QUAD], new float[] {0.6f, 0.8f, 0}));
+		nmemFree(memory);
+	}
+
+	@Test
+	void remaindersAreTheSameAsInJava() {
+		Random random = new Random(4);
+		float[] special = {0, -0F, 360, -360, 720, 180, -180, 359.99997f, 1e30f, -1e30f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.MIN_VALUE};
+		for (int i = 0; i < 300_000; i++) {
+			float a = i < special.length ? special[i] : (random.nextFloat() - 0.5f) * (float) Math.pow(10, random.nextInt(13));
+			if (i % 5 == 4) a = Math.round(a);
+			float b = i % 3 == 0 ? 360 : i % 3 == 1 ? 13 : random.nextFloat() * 20 + 0.001f;
+			if (i % 7 == 6) a = b * random.nextInt(5000);
+			assertEquals(Float.floatToIntBits(a % b), Float.floatToIntBits(Remainder.of(a, b)));
+		}
+	}
+
 	/** The game transforms vectors, and multiplies the colors in this order. */
 	@Test
 	void modelQuadsAreTheSameAsTheGamesToTheLastBit() {

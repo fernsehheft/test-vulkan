@@ -63,6 +63,34 @@ class BlockSidesTest {
         assertTrue(skipped > total / 4, skipped + " of " + total);
     }
 
+    /** Sides deep in leaves must come last, and only near the camera all groups may be drawn. */
+    @Test
+    void sortsInnerLeavesToTheEnd() {
+        // The blocks from 1 to 3 are leaves, so the side at 2 is deep in them. The one at 1.5 is inside a block.
+        ByteBuffer data = ByteBuffer.allocateDirect(4 * 4 * STRIDE).order(ByteOrder.nativeOrder());
+        float[] x = {1, 2, 3, 1.5f};
+        for (int q = 0; q < 4; q++) {
+            for (int v = 0; v < 4; v++) {
+                int at = (q * 4 + v) * STRIDE;
+                data.putFloat(at, x[q]);
+                data.putFloat(at + 4, v == 1 || v == 2 ? 1 : 0);
+                data.putFloat(at + 8, v >= 2 ? 1 : 0);
+                data.putInt(at + 12, q);
+            }
+        }
+        int[] starts = BlockSides.sort(MemoryUtil.memAddress(data), 4, STRIDE, (bx, by, bz) -> bx >= 1 && bx <= 3 && by == 0 && bz == 0);
+        assertEquals(2 * BlockSides.GROUPS + 1, starts.length);
+        assertEquals(3, starts[BlockSides.GROUPS]);
+        assertEquals(4, starts[2 * BlockSides.GROUPS]);
+        int[] order = {0, 2, 3, 1};
+        for (int q = 0; q < 4; q++) assertEquals(order[q], data.getInt(q * 4 * STRIDE + 12));
+        BlockSides.Viewer viewer = new BlockSides.Viewer();
+        assertEquals((1 << 2 * BlockSides.GROUPS) - 1, viewer.visibleWithInner(0, 0, 0));
+        viewer.move(8, 8, 8);
+        assertEquals(viewer.visible(3, 0, 0) * (1 | 1 << BlockSides.GROUPS), viewer.visibleWithInner(3, 0, 0));
+        assertEquals(viewer.visible(4, 0, 0), viewer.visibleWithInner(4, 0, 0));
+    }
+
     private static boolean faces(ByteBuffer data, int quad, double x, double y, double z, int a, int b, int c) {
         double[][] p = new double[3][3];
         int[] corners = {a, b, c};

@@ -22,6 +22,12 @@ public final class EngineOptions {
     /** Whether the vertices of the terrain are stored in half the memory. Takes effect on terrain that is built afterwards. */
     public static volatile boolean packTerrain = true;
 
+    /** Whether sides between two blocks of leaves are left out far away. Needs {@link #skipHiddenSides}. */
+    public static volatile boolean skipInnerLeaves = true;
+
+    /** Whether new landscape in singleplayer is generated faster. */
+    public static volatile boolean fastWorlds = true;
+
     /** Mods, by id or by the start of a class name, whose HUD code has to run in every frame. Only read in 1.20.1. */
     public static volatile List<String> hudEveryFrame = List.of();
 
@@ -41,6 +47,8 @@ public final class EngineOptions {
         }
         Shortcut.load(values);
         skipHiddenSides = Boolean.parseBoolean(values.getProperty("skipHiddenSides", "true"));
+        skipInnerLeaves = Boolean.parseBoolean(System.getProperty("pyroclast.skipInnerLeaves", values.getProperty("skipInnerLeaves", "true")));
+        fastWorlds = Boolean.parseBoolean(System.getProperty("pyroclast.fastWorlds", values.getProperty("fastWorlds", "true")));
         packTerrain = Boolean.parseBoolean(System.getProperty("pyroclast.packTerrain", values.getProperty("packTerrain", "true")));
         hudEveryFrame = Arrays.stream(values.getProperty("hudEveryFrame", "").split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
@@ -49,6 +57,8 @@ public final class EngineOptions {
         if (file == null) return;
         Properties values = new Properties();
         values.setProperty("skipHiddenSides", String.valueOf(skipHiddenSides));
+        values.setProperty("skipInnerLeaves", String.valueOf(skipInnerLeaves));
+        values.setProperty("fastWorlds", String.valueOf(fastWorlds));
         values.setProperty("packTerrain", String.valueOf(packTerrain));
         values.setProperty("hudEveryFrame", String.join(",", hudEveryFrame));
         Shortcut.save(values);
