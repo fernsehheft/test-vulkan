@@ -32,6 +32,7 @@ final class VulkanPipeline implements CompiledRenderPipeline {
     private final long vertexModule;
     private final long fragmentModule;
     private final long setLayout;
+    private final boolean pulled;
     private final Map<Integer, Long> variants = new HashMap<>();
 
     /** An invalid pipeline; drawing with it does nothing. */
@@ -40,11 +41,15 @@ final class VulkanPipeline implements CompiledRenderPipeline {
         this.info = info;
         this.resources = new ShaderTranslator.Resource[0];
         this.texelFormats = new TextureFormat[0];
+        this.pulled = false;
         this.layout = this.vertexModule = this.fragmentModule = this.setLayout = NULL;
     }
 
-    VulkanPipeline(VulkanDevice device, RenderPipeline info, long vertexModule, long fragmentModule, List<ShaderTranslator.Resource> resourceList) {
+    /** @param pulled whether the vertex shader fetches everything itself, so that no vertex buffer is needed */
+    VulkanPipeline(VulkanDevice device, RenderPipeline info, long vertexModule, long fragmentModule, List<ShaderTranslator.Resource> resourceList,
+            boolean pulled) {
         this.device = device;
+        this.pulled = pulled;
         this.info = info;
         this.vertexModule = vertexModule;
         this.fragmentModule = fragmentModule;
@@ -172,7 +177,7 @@ final class VulkanPipeline implements CompiledRenderPipeline {
         VkPipelineVertexInputStateCreateInfo input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
         VertexFormat format = info.getVertexFormat();
         List<VertexFormatElement> elements = format.getElements();
-        if (elements.isEmpty()) return input;
+        if (pulled || elements.isEmpty()) return input;
         VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(elements.stream().mapToInt(VertexFormatElement::count).sum(), stack);
         for (int i = 0; i < elements.size(); i++) {
             VertexFormatElement element = elements.get(i);

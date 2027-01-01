@@ -69,6 +69,7 @@ public final class VulkanDevice extends GlDevice {
     private final ShaderSource shaderSource;
     private final Map<RenderPipeline, VulkanPipeline> pipelines = new IdentityHashMap<>();
     private final Map<RenderPipeline, VulkanPipeline> batchedPipelines = new IdentityHashMap<>();
+    private final Map<RenderPipeline, VulkanPipeline> particlePipelines = new IdentityHashMap<>();
     private final BufferArena vertexArena;
     private final BufferArena indexArena;
     final TerrainRenderer terrain;
@@ -107,6 +108,10 @@ public final class VulkanDevice extends GlDevice {
         this.missingSampler = new VulkanSampler(this, AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.NEAREST, 1, OptionalDouble.empty());
         OpenGlBridge.connect(encoder);
         instance = this;
+    }
+
+    static @Nullable VulkanDevice current() {
+        return instance;
     }
 
     /** The renderer for sections, or null before the game has created its window. */
@@ -339,10 +344,31 @@ public final class VulkanDevice extends GlDevice {
         return result;
     }
 
+    /** A version of a particle pipeline that computes the corners itself, or an invalid one if that is not possible. */
+    VulkanPipeline particlePipeline(RenderPipeline pipeline) {
+        VulkanPipeline compiled = particlePipelines.get(pipeline);
+        if (compiled != null) return compiled;
+        VulkanPipeline result = null;
+        try {
+            ShaderTranslator.Result translated = ShaderTranslator.translateParticles(source(pipeline, pipeline.getVertexShader(), ShaderType.VERTEX, shaderSource),
+                    source(pipeline, pipeline.getFragmentShader(), ShaderType.FRAGMENT, shaderSource), pipeline.getVertexFormat());
+            if (translated != null) result = link(pipeline, translated, true);
+        } catch (VulkanException e) {
+            LOGGER.warn("Computing {} on the processor: {}", pipeline.getLocation(), e.getMessage());
+        }
+        if (result == null) result = new VulkanPipeline(this, pipeline);
+        particlePipelines.put(pipeline, result);
+        return result;
+    }
+
     private VulkanPipeline link(RenderPipeline pipeline, ShaderTranslator.Result translated) {
+        return link(pipeline, translated, false);
+    }
+
+    private VulkanPipeline link(RenderPipeline pipeline, ShaderTranslator.Result translated, boolean pulled) {
         long vs = shaders.compile(translated.vertex(), ShaderCompiler.Stage.VERTEX, pipeline.getVertexShader().toString());
         long fs = shaders.compile(translated.fragment(), ShaderCompiler.Stage.FRAGMENT, pipeline.getFragmentShader().toString());
-        return new VulkanPipeline(this, pipeline, vs, fs, translated.resources());
+        return new VulkanPipeline(this, pipeline, vs, fs, translated.resources(), pulled);
     }
 
     private String source(RenderPipeline pipeline, Identifier id, ShaderType type, ShaderSource source) {
@@ -362,6 +388,8 @@ public final class VulkanDevice extends GlDevice {
         List<VulkanPipeline> old = new ArrayList<>(pipelines.values());
         old.addAll(batchedPipelines.values());
         batchedPipelines.clear();
+        old.addAll(particlePipelines.values());
+        particlePipelines.clear();
         pipelines.clear();
         shaderSources.clear();
         encoder.invalidateState();

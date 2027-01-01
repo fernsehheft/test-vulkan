@@ -39,6 +39,9 @@ final class ShaderTranslator {
 
     /** Per-section data of terrain that is drawn in batches: xyz is the position, w the visibility as float bits. */
     static final String SECTIONS = "pyroclast_Sections";
+    /** The particles of a batch, and what changes with each frame. */
+    static final String PARTICLES = "pyroclast_Particles";
+    static final String PARTICLE_FRAME = "pyroclast_ParticleFrame";
     private static final Pattern SECTION_BLOCK = Pattern.compile("uniform\\s+ChunkSection\\s*\\{[^}]*\\}\\s*;");
 
     private final Map<String, Resource> resources = new LinkedHashMap<>();
@@ -76,6 +79,48 @@ final class ShaderTranslator {
                 "\nflat in ivec3 pyroclast_position;\nflat in float pyroclast_visibility;\n");
         fs = t.fragment(t.common(fs));
         return new Result(vs, fs, List.copyOf(t.resources.values()));
+    }
+
+    /**
+     * Translates a particle pipeline so that the vertex shader computes the corners. Returns null if the shader reads
+     * anything that the array does not have.
+     */
+    static @Nullable Result translateParticles(String vertex, String fragment, VertexFormat attributes) {
+        Map<String, String> inputs = new HashMap<>(Map.of("Position", "vec3", "UV0", "vec2", "Color", "vec4", "UV2", "ivec2"));
+        StringBuilder rest = new StringBuilder();
+        Matcher m = INTERFACE.matcher(vertex);
+        while (m.find()) {
+            if (!m.group(2).equals("in")) continue;
+            if (!m.group(3).equals(inputs.remove(m.group(4)))) return null;
+            m.appendReplacement(rest, m.group(3) + " " + m.group(4) + ";");
+        }
+        m.appendTail(rest);
+        for (String missing : inputs.keySet()) {
+            rest.insert(0, inputs.get(missing) + " " + missing + ";\n");
+        }
+        ShaderTranslator t = new ShaderTranslator();
+        String vs = t.common(rest.toString());
+        vs = vs.replaceFirst("#version 450\n", """
+                #version 450
+                struct pyroclast_Particle { vec4 before; vec4 now; vec4 texture; uint color; uint light; float turnedBefore; float turned; };
+                layout(std430, binding = %d) readonly buffer %s { pyroclast_Particle pyroclast_particles[]; };
+                layout(std430, binding = %d) readonly buffer %s { vec4 pyroclast_offset; vec4 pyroclast_right; vec4 pyroclast_up; };
+                """.formatted(t.bind(PARTICLES, ResourceKind.STORAGE_BUFFER), PARTICLES, t.bind(PARTICLE_FRAME, ResourceKind.STORAGE_BUFFER), PARTICLE_FRAME));
+        vs = t.vertex(vs, attributes).replace("    pyroclast_main();", """
+                    pyroclast_Particle particle_ = pyroclast_particles[gl_VertexIndex >> 2];
+                    int corner_ = gl_VertexIndex & 3;
+                    vec4 center_ = mix(particle_.before, particle_.now, pyroclast_offset.w);
+                    vec2 side_ = vec2(corner_ < 2 ? 1.0 : -1.0, corner_ == 1 || corner_ == 2 ? 1.0 : -1.0) * center_.w;
+                    if (particle_.turned != 0.0) {
+                        float angle_ = mix(particle_.turnedBefore, particle_.turned, pyroclast_offset.w);
+                        side_ = vec2(side_.x * cos(angle_) - side_.y * sin(angle_), side_.x * sin(angle_) + side_.y * cos(angle_));
+                    }
+                    Position = center_.xyz + pyroclast_offset.xyz + pyroclast_right.xyz * side_.x + pyroclast_up.xyz * side_.y;
+                    UV0 = vec2(corner_ < 2 ? particle_.texture.z : particle_.texture.x, corner_ == 1 || corner_ == 2 ? particle_.texture.y : particle_.texture.w);
+                    Color = unpackUnorm4x8(particle_.color);
+                    UV2 = ivec2(particle_.light & 0xffffu, particle_.light >> 16);
+                    pyroclast_main();""".stripIndent().indent(4).stripTrailing());
+        return new Result(vs, t.fragment(t.common(fragment)), List.copyOf(t.resources.values()));
     }
 
     private static String renameSectionValues(String source, Matcher block, String position, String visibility, String declarations) {

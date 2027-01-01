@@ -257,6 +257,19 @@ final class VulkanRenderPass implements RenderPass {
         }
     }
 
+    /** Draws quads whose corners the vertex shader computes from an array. */
+    void drawPulled(VulkanPipeline pulled, VulkanGpuBuffer indices, VertexFormat.IndexType type, int firstVertex, int indexCount) {
+        requireOpen();
+        if (pipeline != pulled) {
+            pipeline = pulled;
+            resourcesDirty = true;
+        }
+        if (!prepare()) return;
+        indices.usedSerial = serial;
+        bindIndices(indices.memory.handle, indices.base, VulkanConst.indexType(type));
+        vkCmdDrawIndexed(cmd, indexCount, 1, 0, firstVertex, 0);
+    }
+
     /** Binds pipeline, resources and scissor. Returns false if the pipeline cannot be used. */
     private boolean prepare() {
         if (pipeline == null) throw new IllegalStateException("Can't draw without a render pipeline");
