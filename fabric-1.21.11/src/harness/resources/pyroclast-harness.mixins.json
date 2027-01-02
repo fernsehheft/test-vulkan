@@ -2,6 +2,6 @@
   "required": true,
   "package": "io.github.fernsehheft.pyroclast.harness.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["GameRendererMixin", "KeyMappingAccessor", "LivePictureMixin", "MinecraftMixin"],
+  "client": ["ClientLevelMixin", "GameRendererMixin", "KeyMappingAccessor", "LivePictureMixin", "MinecraftMixin"],
   "injectors": { "defaultRequire": 1 }
 }

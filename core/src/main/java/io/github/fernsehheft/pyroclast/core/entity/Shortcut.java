@@ -18,6 +18,8 @@ public enum Shortcut {
 	FAST_MACHINES("fastMachines", "Fast Machines", "Machines and other blocks that work all the time cost the processor less. Switch it off if some of them stop moving."),
 	/** Writes particles straight to memory. */
 	FAST_PARTICLES("fastParticles", "Fast Particles", "Prepares particles for the graphics card with less work for the processor. Switch it off if particles look wrong."),
+	/** Dropped items do not look for each other, and of many in the same place only some are drawn. */
+	ITEM_PILES("itemPiles", "Item Piles", "Thousands of dropped items, for example below a farm, no longer slow the game down. Where many of the same kind lie in one spot, only the first few are drawn. Switch it off to draw every single one."),
 	/** Repeats the draws of parts of the HUD instead of running their code in every frame. Only in 1.20.1, and off until it has proven itself on real graphics cards. */
 	REUSE_HUD("reuseHud", "Reuse HUD", "Works out the HUD, minimap and overlays of mods again only when they can have changed, not in every frame. Switch it off if parts of them flicker or lag behind.", false);
 

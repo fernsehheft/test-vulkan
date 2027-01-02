@@ -58,7 +58,7 @@ public final class Harness {
     private static final String WORLD = System.getProperty("harness.world", "harness");
     private static final Path OUTPUT = Path.of(System.getProperty("harness.output", "harness"));
     private static final double BENCH_SECONDS = Double.parseDouble(System.getProperty("harness.seconds", "20"));
-    /** Any of "shots", "extras", "menu", "upscaling", "dimensions", "opengl", "mods", "fullscreen", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
+    /** Any of "shots", "extras", "menu", "upscaling", "dimensions", "opengl", "mods", "fullscreen", "piles", "soak", "watch" and "bench". Fullscreen takes over the screen, so it is only for CI. */
     private static final String MODE = System.getProperty("harness.mode", "shots,bench");
 
     private static final OperatingSystemMXBean OS = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -178,6 +178,7 @@ public final class Harness {
             settle(mc);
             shot(mc, "windowed_again");
         }
+        if (MODE.contains("piles")) ItemPiles.script(mc);
         if (MODE.contains("soak")) soak(mc);
         if (MODE.contains("bench")) {
             commands(mc, "tp @a 0.5 110 0.5 0 15");
@@ -477,7 +478,13 @@ public final class Harness {
         pause(5);
     }
 
+    public static void entitiesTicked(long nanos) {
+        ItemPiles.tickNanos += nanos;
+        ItemPiles.ticks++;
+    }
+
     public static void frame(Minecraft mc) {
+        ItemPiles.frames++;
         long now = System.nanoTime();
         if (watching) {
             long took = now - watchedFrame;

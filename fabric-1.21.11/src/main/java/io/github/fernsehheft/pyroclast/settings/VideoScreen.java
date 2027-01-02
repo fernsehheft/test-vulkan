@@ -104,7 +104,8 @@ public final class VideoScreen extends Screen implements SettingsMenu.Host {
                 new Toggle("Skip Hidden Sides", HIGH, "Leaves out sides of blocks that point away from you. This relieves the graphics card. Chunks that are already loaded follow when they change. Switch it off if sides of blocks are missing.",
                         () -> EngineOptions.skipHiddenSides, on -> EngineOptions.skipHiddenSides = on).withDefault(true),
                 Shortcut.FAST_MODELS.setting(),
-                Shortcut.FAST_PARTICLES.setting());
+                Shortcut.FAST_PARTICLES.setting(),
+                Shortcut.ITEM_PILES.setting());
         menu.link("Shader Packs", this::activePack, () -> mc.setScreen(new ShaderScreen(this)));
     }
 

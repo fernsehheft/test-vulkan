@@ -4,7 +4,7 @@ A version is published as a GitHub release as soon as it is on `main` and all
 checks have passed. To publish one, raise `mod_version` in `gradle.properties`
 and add a section here.
 
-## Next version
+## 0.7.0
 
 - 1.21.11: Particles take much less processor time. Their corners are computed on the graphics card, and
   particles in the air no longer look for blocks to collide with.
@@ -28,6 +28,10 @@ and add a section here.
 - 1.21.11: With Fabric API, shader packs recognise blocks again, so ores and lamps glow and leaves move.
 - 1.21.11: Mods that draw the game's own buffers with OpenGL calls see their contents. Before, the maps of Xaero's
   Minimap and World Map stayed empty.
+- Thousands of dropped items, for example below a farm, no longer slow the game down. Each item compared itself with
+  all others nearby 20 times per second. Where many of the same kind lie in one spot, only the first four stacks are
+  drawn. *Item Piles* in the settings (`itemPiles=false`) switches this off.
+- 1.21.11: Flat items are brought in order faster.
 - For finding mistakes: `-Dpyroclast.showPasses=true` shows what every pass of a shader pack has drawn, and
   `-Dpyroclast.traceGl=5` logs the first five calls of each OpenGL function.
 - 1.21.11: Quads without holes, such as the top of grass blocks, are drawn like solid blocks, which are cheaper for the
