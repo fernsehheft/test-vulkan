@@ -163,6 +163,9 @@ public final class GlslTransformer {
         final Set<String> declared = new HashSet<>();
         final Map<String, Integer> constants = new HashMap<>();
         final Map<String, Integer> handedOn = new HashMap<>();
+        final Map<String, Integer> structures = new HashMap<>();
+        /** Every word outside of the declarations of uniforms. */
+        final Set<String> mentioned = new HashSet<>();
         int nextLocation;
         int nextOutput;
         boolean pulls;
@@ -196,7 +199,7 @@ public final class GlslTransformer {
                 if (token.startsWith("gl_")) replacement = builtIn(tokens, i, token, next);
                 else if (call && FUNCTIONS.containsKey(token)) replacement = FUNCTIONS.get(token);
                 else if (token.equals("texture") && !call || RESERVED.contains(token)) replacement = "pyro_" + token;
-                else if (version < RESERVED_SINCE.getOrDefault(token, 0) && !isOldQualifier(token)) replacement = "pyro_" + token;
+                else if (version < RESERVED_SINCE.getOrDefault(token, 0) && !isOldQualifier(token) && !qualifiesImage(tokens, token, next)) replacement = "pyro_" + token;
                 else if (token.equals("EmitVertex") && stage == Stage.GEOMETRY) replacement = "pyro_EmitVertex";
                 if (replacement != null) tokens.set(i, replacement);
             }
@@ -206,6 +209,12 @@ public final class GlslTransformer {
         private boolean isOldQualifier(String token) {
             return version >= 120 && (token.equals("flat") || token.equals("smooth") || token.equals("noperspective") || token.equals("uint"))
                     || version >= 330 && (token.equals("readonly") || token.equals("writeonly"));
+        }
+
+        /** "writeonly uniform image3D": an extension makes these words available in every version. */
+        private static boolean qualifiesImage(List<String> tokens, String token, int next) {
+            return List.of("coherent", "volatile", "restrict", "readonly", "writeonly").contains(token) && next < tokens.size()
+                    && (QUALIFIERS.contains(tokens.get(next)) || tokens.get(next).matches("[iu]?image\\w+"));
         }
 
         private String builtIn(List<String> tokens, int i, String token, int next) {
@@ -290,6 +299,8 @@ public final class GlslTransformer {
         void translate() {
             declareMissing();
             for (List<String> statement : statements) {
+                int start = skipSpace(statement, 0);
+                if (start < statement.size() && statement.get(start).equals("struct")) rememberStructure(statement);
                 Declaration d = parse(statement);
                 if (d == null || !declare(d)) statement.forEach(body::append);
                 else body.append("\n".repeat((int) String.join("", statement).chars().filter(c -> c == '\n').count()));
@@ -389,6 +400,8 @@ public final class GlslTransformer {
                 return;
             }
             if (d.type.contains("sampler") || d.type.contains("image")) {
+                // Packs declare everything everywhere, but the number of textures of a program is limited.
+                if (!isUsed(v.name)) return;
                 boolean image = d.type.contains("image");
                 String name = v.name.equals("pyro_texture") ? "texture" : v.name;
                 // Shadow maps are bound with a comparing sampler only if the program asks for it.
@@ -403,6 +416,16 @@ public final class GlslTransformer {
             GlslType type = GlslType.of(d.type);
             if (type == null) throw new ShaderPackException("Uniform '" + v.name + "' has unsupported type " + d.type);
             used.add(uniform(v.name, type, arrayLength(v.array)));
+        }
+
+        private boolean isUsed(String name) {
+            if (mentioned.isEmpty()) {
+                for (List<String> statement : statements) {
+                    Declaration d = parse(statement);
+                    if (d == null || d.block != null || !d.qualifiers.contains("uniform")) mentioned.addAll(statement);
+                }
+            }
+            return mentioned.contains(name);
         }
 
         private static String imageFormat(String layout) {
@@ -464,7 +487,7 @@ public final class GlslTransformer {
             boolean perVertex = input && stage == Stage.GEOMETRY;
             int length = perVertex || v.array == null ? 1 : arrayLength(v.array);
             GlslType type = GlslType.of(d.type);
-            int slots = (type == null ? 1 : type.columns) * length;
+            int slots = slots(d.type) * length;
             boolean integer = type != null && !type.isFloat;
             String array = v.array == null ? "" : "[" + v.array + "]";
             Integer location;
@@ -488,14 +511,33 @@ public final class GlslTransformer {
                     .append(d.type).append(' ').append(v.name).append(array).append(';');
         }
 
+        /** How many locations a value takes between the stages: one for each column of a matrix and each member of a structure. */
+        private int slots(String type) {
+            if (type.matches("mat[234](x[234])?")) return type.charAt(3) - '0';
+            return structures.getOrDefault(type, 1);
+        }
+
+        /** Remembers the size of "struct Name { ... };". */
+        private void rememberStructure(List<String> statement) {
+            int name = skipSpace(statement, skipSpace(statement, 0) + 1);
+            int open = statement.indexOf("{");
+            int close = statement.lastIndexOf("}");
+            if (open <= name || close < open) return;
+            int slots = 0;
+            for (List<String> member : split(statement.subList(open + 1, close))) {
+                Declaration m = parseMember(member);
+                if (m != null) for (Declarator v : m.declarators) slots += slots(m.type) * Math.max(1, arrayLength(v.array));
+            }
+            structures.put(statement.get(name), Math.max(1, slots));
+        }
+
         private void declareInterfaceBlock(Declaration d, boolean input) {
             int slots = 0;
             List<String> inner = Preprocessor.tokenize(d.block.substring(1, d.block.length() - 1));
             for (List<String> member : split(inner)) {
                 Declaration m = parseMember(member);
                 if (m == null) continue;
-                GlslType type = GlslType.of(m.type);
-                for (Declarator v : m.declarators) slots += (type == null ? 1 : type.columns) * Math.max(1, arrayLength(v.array));
+                for (Declarator v : m.declarators) slots += slots(m.type) * Math.max(1, arrayLength(v.array));
             }
             Integer location = input ? previous.get("block " + d.type) : Integer.valueOf(nextLocation);
             if (location == null) throw new ShaderPackException("Input block '" + d.type + "' is not written by the previous stage");
@@ -512,12 +554,11 @@ public final class GlslTransformer {
         String emit() {
             StringBuilder out = new StringBuilder(HEADER);
             out.append(DRAW_BLOCK);
-            if (!used.isEmpty()) {
+            String fog = body.indexOf("pyro_Fog") >= 0 ? fog() : "";
+            if (!used.isEmpty() || !fog.isEmpty()) {
                 out.append("layout(std140, set = 0, binding = 0) uniform ").append(UNIFORM_BLOCK).append(" {\n");
-                int index = 0;
                 for (Uniform u : uniforms.values()) {
-                    String name = used.contains(u) ? u.name : "pyro_unused" + index;
-                    index++;
+                    String name = blockName(u);
                     out.append("    layout(offset = ").append(u.offset).append(") ").append(u.type.glsl).append(' ').append(name)
                             .append(u.arrayLength > 0 ? "[" + u.arrayLength + "]" : "").append(";\n");
                 }
@@ -535,8 +576,7 @@ public final class GlslTransformer {
                 }
                 out.append("vec4 pyro_ftransform() { return pyro_Projection * (pyro_ModelView * pyro_Vertex); }\n");
             }
-            if (body.indexOf("pyro_Fog") >= 0) out.append("struct pyro_FogParameters { vec4 color; float density; float start; float end; float scale; };\n"
-                    + "const pyro_FogParameters pyro_Fog = pyro_FogParameters(vec4(0.0), 0.0, 0.0, 1.0, 1.0);\n");
+            out.append(fog);
             out.append(LIBRARY).append(interfaces);
             if (stage == Stage.GEOMETRY) {
                 out.append("void pyro_EmitVertex() { gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; EmitVertex(); }\n");
@@ -560,6 +600,20 @@ public final class GlslTransformer {
                 out.append(text);
             }
             return out.toString();
+        }
+
+        /** What old OpenGL knows about the fog, from the values of this frame. */
+        private String fog() {
+            String start = blockName(uniform("fogStart", GlslType.FLOAT, 0));
+            String end = blockName(uniform("fogEnd", GlslType.FLOAT, 0));
+            return "struct pyro_FogParameters { vec4 color; float density; float start; float end; float scale; };\n"
+                    + "pyro_FogParameters pyro_Fog = pyro_FogParameters(vec4(" + blockName(uniform("fogColor", GlslType.VEC3, 0)) + ", 1.0), "
+                    + blockName(uniform("fogDensity", GlslType.FLOAT, 0)) + ", " + start + ", " + end + ", 1.0 / max(" + end + " - " + start + ", 0.0001));\n";
+        }
+
+        /** Values that this stage does not declare itself must not take a name away from it. */
+        private String blockName(Uniform uniform) {
+            return used.contains(uniform) ? uniform.name : "pyro_unused" + new ArrayList<>(uniforms.values()).indexOf(uniform);
         }
 
         private String bindings(String text) {

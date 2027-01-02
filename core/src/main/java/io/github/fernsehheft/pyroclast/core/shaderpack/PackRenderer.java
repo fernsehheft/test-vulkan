@@ -407,9 +407,17 @@ public final class PackRenderer {
         return program.startsWith("gbuffers") || program.startsWith("shadow") ? "gbuffers" : "composite";
     }
 
+    /** A texture that the pack sets in place of a buffer counts only until a pass of the same kind has drawn into that buffer. */
+    private GpuProgram.Sampled custom(GpuProgram program, GlslTransformer.Resource resource) {
+        String sampler = resource.name();
+        String stage = stageOf(program.name);
+        if (!stage.equals("gbuffers") && drawn.contains(Settings.buffer(sampler))) return null;
+        return textures.custom(stage, sampler, resource.type());
+    }
+
     GpuProgram.Sampled sampled(GpuProgram program, GlslTransformer.Resource resource) {
         String name = resource.name();
-        GpuProgram.Sampled custom = textures.custom(stageOf(program.name), name);
+        GpuProgram.Sampled custom = custom(program, resource);
         if (custom != null) return custom;
         if (name.equals("noisetex")) return textures.noise();
         Target target = target(program, name);
@@ -447,7 +455,7 @@ public final class PackRenderer {
 
     private Target imageOf(GpuProgram program, GlslTransformer.Resource resource) {
         return switch (resource.kind()) {
-            case SAMPLER -> textures.custom(stageOf(program.name), resource.name()) != null ? null : target(program, resource.name());
+            case SAMPLER -> custom(program, resource) != null ? null : target(program, resource.name());
             case IMAGE -> imageTarget(resource.name().substring("image ".length()));
             default -> null;
         };
@@ -708,6 +716,7 @@ public final class PackRenderer {
         hand(false);
         Target.copy(cmd, depth(0).image, depth(1).image);
         phase = Phase.PASSES;
+        if (SHOW_PASSES) for (int i = 0; i < 8; i++) if (colors[i] != null) show("solid", i);
         run("deferred");
         phase = Phase.GEOMETRY;
     }
@@ -722,6 +731,7 @@ public final class PackRenderer {
         endScope();
         phase = Phase.PASSES;
         if (mentions("centerDepthSmooth")) readCenterDepth();
+        if (SHOW_PASSES) for (int i = 0; i < 8; i++) if (colors[i] != null) show("translucent", i);
         run("composite");
         if (upscaling == Upscaling.OFF) {
             drawPicture(output, view);
@@ -733,7 +743,34 @@ public final class PackRenderer {
         upscaler.run(cmd, commands, small, output, view);
     }
 
+    /** For finding mistakes: what every pass has drawn, as small pictures from the top left to the bottom right. */
+    private static final boolean SHOW_PASSES = Boolean.getBoolean("pyroclast.showPasses");
+    private static final int TILES = 6;
+    private Target overview;
+    private final List<String> shown = new ArrayList<>();
+    private boolean isShownLogged;
+
+    private void show(String pass, int buffer) {
+        Target from = color(buffer).now();
+        if (from.integer || shown.size() == TILES * TILES) return;
+        if (overview == null) overview = Target.color(ctx, VK_FORMAT_R8G8B8A8_UNORM, width, height);
+        int tile = shown.size();
+        int w = width / TILES;
+        int h = height / TILES;
+        // The pictures of passes are upside down compared with the screen.
+        blit(from, overview.image, tile % TILES * w, height - tile / TILES * h - h, w, h);
+        from.read(cmd);
+        shown.add(pass + ":" + buffer);
+    }
+
     private void drawPicture(VulkanImage output, long view) {
+        if (overview != null) {
+            if (!isShownLogged) LOGGER.info("Shader pack {}: the pictures show {}", pack.name, shown);
+            isShownLogged = true;
+            shown.clear();
+            blit(overview, output, 0, 0, output.width, output.height);
+            return;
+        }
         if (dimension.exact("final") != null) {
             for (String name : dimension.passes("final")) if (dimension.exact(name).stages().containsKey(GlslTransformer.Stage.COMPUTE)) dispatch(name);
             if (dimension.exact("final").stages().containsKey(GlslTransformer.Stage.FRAGMENT)) {
@@ -763,6 +800,10 @@ public final class PackRenderer {
     }
 
     private void blit(Target from, VulkanImage to) {
+        blit(from, to, 0, 0, to.width, to.height);
+    }
+
+    private void blit(Target from, VulkanImage to, int x, int y, int w, int h) {
         from.image.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         to.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         try (MemoryStack stack = stackPush()) {
@@ -770,7 +811,8 @@ public final class PackRenderer {
             region.srcSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1);
             region.srcOffsets(1).set(from.image.width, from.image.height, 1);
             region.dstSubresource().set(VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1);
-            region.dstOffsets(1).set(to.width, to.height, 1);
+            region.dstOffsets(0).set(x, y, 0);
+            region.dstOffsets(1).set(x + w, y + h, 1);
             vkCmdBlitImage(cmd, from.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region, VK_FILTER_LINEAR);
         }
     }
@@ -795,7 +837,11 @@ public final class PackRenderer {
 
     // ---- passes ----
 
+    /** The color buffers that the passes of the current kind have drawn into so far. */
+    private final Set<Integer> drawn = new HashSet<>();
+
     private void run(String kind) {
+        drawn.clear();
         List<String> passes = dimension.passes(kind);
         for (int i = 0; i < passes.size(); ) {
             // composite1, composite1_a and so on belong together: the compute programs run first.
@@ -849,7 +895,6 @@ public final class PackRenderer {
         GpuProgram program = fullscreen(name);
         boolean shadow = name.startsWith("shadowcomp");
         generateMips(program);
-        settle(program);
         List<Target> attachments = new ArrayList<>();
         int w = Integer.MAX_VALUE;
         int h = Integer.MAX_VALUE;
@@ -872,6 +917,8 @@ public final class PackRenderer {
             }
         }
         if (w == Integer.MAX_VALUE) return;
+        // Only now, because copying leaves the images in another state.
+        settle(program);
         openScope(attachments, null, w, h);
         String scale = properties.get("scale." + name);
         float[] s = {1, 0, 0};
@@ -893,6 +940,8 @@ public final class PackRenderer {
             else flipped.remove(index);
         });
         for (int index : flipped) color(index).current ^= 1;
+        drawn.addAll(flipped);
+        if (SHOW_PASSES) for (int i = 0; i < program.colorFormats.size(); i++) show(name, program.source.targets()[i]);
     }
 
     private void drawFullscreen(GpuProgram program) {

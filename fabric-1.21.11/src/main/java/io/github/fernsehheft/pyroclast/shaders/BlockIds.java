@@ -64,6 +64,11 @@ public final class BlockIds {
         return property.getName(state.getValue(property));
     }
 
+    /** Whether a pack is in use. */
+    public static boolean isActive() {
+        return ids != null;
+    }
+
     /** The bits to add to packed light values of this block: the number is in the unused high byte of each half. */
     public static int lightBits(BlockState state) {
         char[] current = ids;

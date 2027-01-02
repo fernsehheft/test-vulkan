@@ -16,7 +16,9 @@ class ShaderPackTest {
     static final Map<String, String> MACROS = new java.util.HashMap<>(PackMacros.stages());
 
     static {
-        MACROS.putAll(Map.of("MC_VERSION", "12111", "MC_GL_VERSION", "460", "MC_GLSL_VERSION", "460", "IS_IRIS", "", "MC_HAND_DEPTH", "0.125"));
+        MACROS.putAll(Map.of("MC_VERSION", "12111", "MC_GL_VERSION", "460", "MC_GLSL_VERSION", "460", "IS_IRIS", "", "MC_HAND_DEPTH", "0.125",
+                "MC_RENDER_QUALITY", "1.0", "MC_SHADOW_QUALITY", "1.0"));
+        for (String feature : PackMacros.FEATURES) MACROS.put("IRIS_FEATURE_" + feature, "");
     }
 
     private static final String MATRICES = """
@@ -64,6 +66,8 @@ class ShaderPackTest {
         long options = shaderc_compile_options_initialize();
         shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
         for (ShaderPack.Program program : dimension.all()) {
+            // Photon has these for something outside of the format, the loader never asks for them.
+            if (program.replaced().endsWith("_voxels")) continue;
             boolean geometry = program.replaced().matches("(gbuffers|shadow(?!comp)).*");
             boolean compute = program.stages().containsKey(GlslTransformer.Stage.COMPUTE);
             List<Map<GlslTransformer.Stage, Preprocessor.Result>> variants = new ArrayList<>();
@@ -115,7 +119,34 @@ class ShaderPackTest {
         assertEquals(List.of(), compileAll(testPack(Map.of("SHADOWS", "false", "WAVING", "false", "TINT", "true")), "minecraft:overworld"));
     }
 
-    /** Checks any other packs in a folder: -Ptestpacks=folder. */
+    /** What real packs need: structures between the stages, image qualifiers in old versions and the fog of old OpenGL. */
+    @Test
+    void oldAndUnusualCode() {
+        String structure = "struct Cloud { float a; vec2 b; mat3 c[2]; };\n";
+        Map<GlslTransformer.Stage, Preprocessor.Result> stages = Map.of(
+                GlslTransformer.Stage.VERTEX, new Preprocessor.Result(structure + "flat out Cloud cloud; flat out mat2x4 m; out vec2 uv;\n"
+                        + "writeonly uniform image2D colorimg3;\n"
+                        + "void main() { cloud.a = gl_Fog.end; m = mat2x4(1.0); uv = vec2(0.5); gl_Position = ftransform(); }", 130, ""),
+                GlslTransformer.Stage.FRAGMENT, new Preprocessor.Result(structure + "flat in Cloud cloud; flat in mat2x4 m; in vec2 uv; uniform vec3 fogColor;\n"
+                        + "void main() { gl_FragData[0] = vec4(fogColor * gl_Fog.start, cloud.a + m[1].w + uv.x); }", 130, ""));
+        GlslTransformer.Result result = GlslTransformer.transform(stages, Glue.FULLSCREEN, false);
+        // One for a, one for b and three for each of the two matrices.
+        assertTrue(result.sources().get(GlslTransformer.Stage.VERTEX).contains("layout(location = 8) flat out mat2x4 m;"));
+        assertTrue(result.sources().get(GlslTransformer.Stage.VERTEX).contains("layout(location = 10) out vec2 uv;"));
+        assertTrue(result.uniforms().stream().anyMatch(u -> u.name().equals("fogEnd")));
+        long compiler = shaderc_compiler_initialize();
+        long options = shaderc_compile_options_initialize();
+        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+        result.sources().forEach((stage, source) -> {
+            int kind = stage == GlslTransformer.Stage.VERTEX ? shaderc_glsl_vertex_shader : shaderc_glsl_fragment_shader;
+            long compiled = io.github.fernsehheft.pyroclast.core.ShaderCompiler.toSpirv(compiler, source, kind, "test", options);
+            assertEquals(shaderc_compilation_status_success, shaderc_result_get_compilation_status(compiled), () -> shaderc_result_get_error_message(compiled) + source);
+            shaderc_result_release(compiled);
+        });
+        shaderc_compile_options_release(options);
+        shaderc_compiler_release(compiler);
+    }
+
     /** The vertex buffer decides about the type of an attribute, whatever the game's shader declares. */
     @Test
     void attributesOfEveryKind() {
@@ -139,6 +170,7 @@ class ShaderPackTest {
         assertNull(GameGlue.input(0, "Other", ""));
     }
 
+    /** Checks any other packs in a folder: -Ptestpacks=folder. */
     @Test
     void otherPacksCompile() throws IOException {
         String folder = System.getProperty("pyroclast.testpacks", "");

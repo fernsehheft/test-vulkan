@@ -22,6 +22,14 @@ and add a section here.
 - Finished frames are handed to the window on a thread of their own, so the game can already prepare the next one, and
   the graphics card no longer waits for the window before it starts a frame. `presentThread=false` switches the
   thread off.
+- Shader packs: Photon, Solas, Super Duper Vanilla and Rethinking Voxels work. Structures between the stages, image
+  qualifiers in old versions of GLSL, the fog of old OpenGL (`gl_Fog`) and textures that a pack sets in place of a
+  buffer were not or wrongly supported.
+- 1.21.11: With Fabric API, shader packs recognise blocks again, so ores and lamps glow and leaves move.
+- 1.21.11: Mods that draw the game's own buffers with OpenGL calls see their contents. Before, the maps of Xaero's
+  Minimap and World Map stayed empty.
+- For finding mistakes: `-Dpyroclast.showPasses=true` shows what every pass of a shader pack has drawn, and
+  `-Dpyroclast.traceGl=5` logs the first five calls of each OpenGL function.
 - 1.21.11: Quads without holes, such as the top of grass blocks, are drawn like solid blocks, which are cheaper for the
   graphics card. `solidQuads=false` switches this off.
 

@@ -9,6 +9,7 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import io.github.fernsehheft.pyroclast.core.BufferArena;
 import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import io.github.fernsehheft.pyroclast.core.VulkanException;
+import io.github.fernsehheft.pyroclast.core.gl.VkGl;
 import java.nio.LongBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferViewCreateInfo;
@@ -22,6 +23,8 @@ final class VulkanGpuBuffer extends GlBuffer {
     private final boolean owned;
     private final BufferArena arena;
     private final BufferArena.Slice slice;
+    /** Name for the OpenGL calls of other mods, or 0 for memory that is shared with other buffers. */
+    private final int openGlName;
     private long texelView = NULL;
     private long closedSerial;
     /** Serial of the last submission that uses this buffer in the main command buffer. */
@@ -32,11 +35,17 @@ final class VulkanGpuBuffer extends GlBuffer {
     long uploadSerial;
 
     VulkanGpuBuffer(VulkanDevice device, int usage, long size, VulkanBuffer memory) {
-        this(device, usage, size, memory, 0, true);
+        // Other mods use the game's buffers in OpenGL calls of their own.
+        this(device, usage, size, memory, 0, true, VkGl.adoptBuffer(memory, 0, size));
     }
 
     VulkanGpuBuffer(VulkanDevice device, int usage, long size, VulkanBuffer memory, long base, boolean owned) {
-        super(null, null, usage, size, 0, null);
+        this(device, usage, size, memory, base, owned, 0);
+    }
+
+    private VulkanGpuBuffer(VulkanDevice device, int usage, long size, VulkanBuffer memory, long base, boolean owned, int openGlName) {
+        super(null, null, usage, size, openGlName, null);
+        this.openGlName = openGlName;
         this.device = device;
         this.memory = memory;
         this.base = base;
@@ -47,6 +56,7 @@ final class VulkanGpuBuffer extends GlBuffer {
 
     VulkanGpuBuffer(VulkanDevice device, int usage, long size, BufferArena arena, BufferArena.Slice slice) {
         super(null, null, usage, size, 0, null);
+        this.openGlName = 0;
         this.device = device;
         this.memory = slice.block().buffer;
         this.base = slice.offset();
@@ -94,6 +104,7 @@ final class VulkanGpuBuffer extends GlBuffer {
         if (closed) return;
         closed = true;
         closedSerial = device.commands.currentSerial();
+        if (openGlName != 0) VkGl.releaseBuffer(openGlName);
         if (!owned) return;
         long view = texelView;
         device.commands.defer(() -> {

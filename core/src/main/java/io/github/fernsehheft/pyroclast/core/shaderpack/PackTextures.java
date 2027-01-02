@@ -86,10 +86,11 @@ final class PackTextures {
      * A texture that the pack sets for a sampler, or null.
      *
      * @param stage the kind of program, for example "composite"
+     * @param type  the type of the sampler. A pack can set a 3D texture for the name of a buffer that other programs still read as a 2D one.
      */
-    GpuProgram.Sampled custom(String stage, String sampler) {
+    GpuProgram.Sampled custom(String stage, String sampler, String type) {
         String text = descriptions.computeIfAbsent(stage, k -> new HashMap<>()).computeIfAbsent(sampler, k -> describe(stage, sampler));
-        if (text.isEmpty()) return null;
+        if (text.isEmpty() || text.contains("TEXTURE_3D") != type.contains("3D")) return null;
         if (text.contains(":")) return game.find(text);
         return sampled(textures.computeIfAbsent("custom " + text, k -> load(text)));
     }

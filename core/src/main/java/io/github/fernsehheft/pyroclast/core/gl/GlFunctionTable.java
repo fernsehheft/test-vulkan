@@ -10,6 +10,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,8 @@ public final class GlFunctionTable {
     private static final Map<String, Long> ADDRESSES = new HashMap<>();
     private static final List<Object> ALIVE = new ArrayList<>();
     private static GLCapabilities capabilities;
+    /** How many calls of each function are logged with their parameters, to find out what a mod does. */
+    private static final int TRACED = Integer.getInteger("pyroclast.traceGl", 0);
 
     private GlFunctionTable() {}
 
@@ -148,6 +151,8 @@ public final class GlFunctionTable {
         private final MethodHandle target;
         private boolean reported;
 
+        private int calls;
+
         Implemented(Method method) {
             name = method.getName();
             parameters = method.getParameterTypes();
@@ -175,6 +180,10 @@ public final class GlFunctionTable {
                     values[i] = read(parameters[i], memGetAddress(args + (long) i * POINTER_SIZE));
                 }
                 value = target.invokeExact(values);
+                if (calls < TRACED) {
+                    calls++;
+                    LOGGER.info("[OpenGL] {}{} = {}", name, Arrays.toString(values), value);
+                }
             } catch (Throwable e) {
                 if (!reported) {
                     reported = true;

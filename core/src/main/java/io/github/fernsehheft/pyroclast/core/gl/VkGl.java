@@ -4,6 +4,7 @@ import static org.lwjgl.opengl.GL33.*;
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.VK13.*;
 
+import io.github.fernsehheft.pyroclast.core.VulkanBuffer;
 import io.github.fernsehheft.pyroclast.core.VulkanImage;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -162,6 +163,18 @@ public final class VkGl {
 	/** Makes OpenGL forget an adopted image. */
 	public static void releaseTexture(int name) {
 		glDeleteTextures(name);
+	}
+
+	/** Gives a buffer of the game an OpenGL name. */
+	public static int adoptBuffer(VulkanBuffer memory, long base, long size) {
+		int name = BUFFERS.add(GlBuffer::new);
+		BUFFERS.get(name).adopt(memory, base, size);
+		return name;
+	}
+
+	/** Makes OpenGL forget an adopted buffer. */
+	public static void releaseBuffer(int name) {
+		glDeleteBuffers(name);
 	}
 
 	/**

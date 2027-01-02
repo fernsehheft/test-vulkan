@@ -58,6 +58,9 @@ public final class GlBuffer {
 	private long patchedIn = -1;
 	private int patches;
 
+	/** Set for a buffer of the game, which keeps its memory. Changes are made in place. */
+	private VulkanBuffer adopted;
+
 	/** Changes with the contents. */
 	int version;
 
@@ -65,7 +68,16 @@ public final class GlBuffer {
 		this.name = name;
 	}
 
+	/** Stands for a buffer that belongs to someone else. */
+	void adopt(VulkanBuffer memory, long base, long size) {
+		adopted = memory;
+		buffer = memory.handle;
+		offset = base;
+		this.size = size;
+	}
+
 	void useOnHost() {
+		if (adopted != null) return;
 		if (onlyHost) return;
 		onlyHost = true;
 		host();
@@ -73,6 +85,13 @@ public final class GlBuffer {
 
 	/** Replaces the contents. The old memory stays untouched for draws already recorded. */
 	void data(long source, long size) {
+		if (adopted != null) {
+			if (source != NULL && size > 0 && size <= this.size) {
+				memCopy(source, host(), size);
+				changedOnHost();
+			}
+			return;
+		}
 		release();
 		this.size = size;
 		version++;
@@ -180,6 +199,7 @@ public final class GlBuffer {
 
 	/** Moves changes made on the CPU to new device memory, so that earlier draws keep the old contents. */
 	void sync() {
+		if (adopted != null) return;
 		checkStreamed();
 		if (!stale || size == 0) return;
 		allocate();
@@ -189,6 +209,7 @@ public final class GlBuffer {
 
 	/** Address of an up to date copy on the CPU. Waits for the GPU if only it has the contents. */
 	long host() {
+		if (adopted != null) return adoptedHost();
 		if (host == NULL && size > 0) {
 			checkStreamed();
 			host = nmemCallocChecked(1, size);
@@ -196,6 +217,17 @@ public final class GlBuffer {
 			else if (!undefined && buffer != 0) download();
 		}
 		keepHost = true;
+		return host;
+	}
+
+	private long adoptedHost() {
+		if (adopted.isMapped()) {
+			adopted.invalidate(offset, size);
+			return adopted.mapped + offset;
+		}
+		// The owner may have changed it since the last time.
+		if (host == NULL) host = nmemAllocChecked(size);
+		if (!mapped) download();
 		return host;
 	}
 
@@ -225,7 +257,7 @@ public final class GlBuffer {
 
 	void subData(long offset, long length, long source) {
 		if (offset < 0 || length <= 0 || offset + length > size || source == NULL) return;
-		if (VkGl.immediateUpload && offset == 0 && !onlyHost && !mapped) {
+		if (adopted == null && VkGl.immediateUpload && offset == 0 && !onlyHost && !mapped) {
 			// Some mods reuse the buffer for vertices that are drawn once. Nothing reads what is behind the new ones.
 			long capacity = size;
 			streamData(source, length);
@@ -246,7 +278,7 @@ public final class GlBuffer {
 
 	/** Whether only the GPU has the contents, but they can be changed without waiting for it. */
 	private boolean canPatch() {
-		if (host != NULL || onlyHost || mapped || allocation == null || streamMemory != null || writtenByGpu) return false;
+		if (adopted != null || host != NULL || onlyHost || mapped || allocation == null || streamMemory != null || writtenByGpu) return false;
 		if (patchedIn != Gpu.frame()) patches = 0;
 		patchedIn = Gpu.frame();
 		// For many small changes, a copy on the CPU is better.
@@ -279,6 +311,12 @@ public final class GlBuffer {
 	}
 
 	void changedOnHost() {
+		if (adopted != null) {
+			version++;
+			if (adopted.isMapped()) adopted.flush(offset, size);
+			else upload(host);
+			return;
+		}
 		stale = true;
 		undefined = false;
 		version++;
@@ -286,6 +324,10 @@ public final class GlBuffer {
 
 	/** Lets the GPU write the contents outside a render pass; the caller records the barriers. */
 	void writtenByGpu() {
+		if (adopted != null) {
+			version++;
+			return;
+		}
 		sync();
 		if (buffer == 0 && size > 0) allocate();
 		if (host != NULL && !mapped) {
@@ -300,7 +342,7 @@ public final class GlBuffer {
 	void copyTo(GlBuffer target, long from, long to, long length) {
 		if (streamMemory != null) length = Math.min(length, streamLength - from);
 		if (from < 0 || to < 0 || length <= 0 || from + length > size || to + length > target.size) return;
-		if (host != NULL && (target.host != NULL || target.onlyHost || target.undefined)) {
+		if (adopted == null && target.adopted == null && host != NULL && (target.host != NULL || target.onlyHost || target.undefined)) {
 			memCopy(host + from, target.host() + to, length);
 			target.changedOnHost();
 			return;
@@ -321,17 +363,18 @@ public final class GlBuffer {
 	/** @param overwrite whether the caller will write everything, so that the old contents do not matter */
 	long map(long offset, long length, boolean write, boolean overwrite) {
 		if (mapped || offset < 0 || length <= 0 || offset + length > size) return NULL;
-		if (overwrite && host == NULL) host = nmemCallocChecked(1, size);
-		else if (!overwrite) host();
+		long address;
+		if (adopted != null || !overwrite) address = host();
+		else address = host == NULL ? host = nmemCallocChecked(1, size) : host;
 		mapped = true;
 		mappedForWriting = write;
 		mappedOffset = offset;
-		return host + offset;
+		return address + offset;
 	}
 
 	/** Address of the mapping, or NULL. */
 	long mapping() {
-		return mapped ? host + mappedOffset : NULL;
+		return mapped ? (adopted != null && adopted.isMapped() ? adopted.mapped + this.offset : host) + mappedOffset : NULL;
 	}
 
 	void unmap() {
@@ -339,7 +382,7 @@ public final class GlBuffer {
 		mapped = false;
 		if (!mappedForWriting) return;
 		changedOnHost();
-		if (onlyHost) return;
+		if (onlyHost || adopted != null) return;
 		sync();
 		if (!keepHost) {
 			nmemFree(host);
